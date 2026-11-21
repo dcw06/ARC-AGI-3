@@ -25,7 +25,9 @@ from agent.action import ActionDecision, serialize_action  # noqa: E402
 from agent.framework_adapter import PreDispatchFailure  # noqa: E402
 from agent.state import Observation  # noqa: E402
 
-FILES = (ROOT / 'reports/runs/phase4-v2-assets/environment_files', ROOT / 'environment_files')
+# the last folder holds copies of the official game files for games the first folder lacks (not in the repository)
+FILES = (ROOT / 'reports/runs/phase4-v2-assets/environment_files', ROOT / 'environment_files',
+         ROOT / '.cache/local_games/environment_files')
 SAVED = ROOT / '.cache/claude_arc_runs/opus55-competition-20261106T054112Z/events.jsonl'
 GUID = 'local-game'
 

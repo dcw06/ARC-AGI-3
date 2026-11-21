@@ -11,6 +11,13 @@ the lessons it wrote and its check of each action.
                                                                       (object_ledger_v1/held_out_runs.py)
     brief_step1   ls20, tr87, cd82: the two 16 November runs with memory layers and object ledger | one run with
                   the level brief as well (level_brief_v1/runs.py); the stamp given is the brief batch's
+    brief_rerun   ls20, tr87, cd82: the first level-brief run | one run with the changed brief (the completed board
+                  shown, the least-required rule); the stamp given is the second batch's. A game whose run has
+                  not ended is left out and named in the opening line.
+    brief_step2   ar25, ka59, lf52, sc25, sk48, sp80, wa30 (held out): two runs with memory layers and object
+                  ledger | two runs with the level brief as well; a run repeated after a problem shows the repeat
+    brief_set2    cn04, dc22, lp85, m0r0, r11l, re86, sb26, tn36, tu93 (the second held-out set): the same two
+                  columns as brief_step2
     astra_compare tr87, cd82, g50t: GPT-6 Astra's public recording | unchanged | memory layers and object ledger,
                   the same runs as ledger_test, each from the level our runs started on
 
@@ -87,6 +94,80 @@ SETS = {
                'until the game is won. Under each board is what the agent said it was aiming at; on the turns where it '
                'wrote its brief or recorded a rule, that is shown too. For the four move actions the arrow in the corner '
                'shows the direction by convention (ACTION1 up, 2 down, 3 left, 4 right); clicks are drawn where they landed.',
+        'directional': True},
+    'brief_rerun': {
+        'games': (('ls20-9607627b', 'from the start of level 3'), ('cd82-fb555c5d', 'from the start of level 3'),
+                  ('tr87-cd924810', 'from the start of level 2')),
+        'columns': {'plain': ('brief', 'brief', (1,), '20261121T011912Z'), 'layer': ('brief', 'brief', (1,), None)},
+        'title': 'Level Brief Rerun', 'h1': 'The level brief, first version and changed version',
+        'first': ['Level brief, first version',
+                  'Rules the agent records as confirmed, and a brief on its first turn on a level: what is different, why, '
+                  'and what it will do first.'],
+        'first_short': 'first version',
+        'second': ['Changed brief',
+                   'The same, and on its first turn on a level the agent is also shown the board that completed the '
+                   'level before and must say what completed it, as the least that board requires.'],
+        'lede': 'One run of each version on the games the layer was designed on, from the same start. Single runs, played a '
+                'few hours apart, so a difference between the two columns may be chance; these games decide nothing '
+                'about whether the layer helps on other games. The tr87 run with the changed brief stopped after 56 '
+                'actions, when three model calls in a row ran past their time limit.',
+        'sub': 'Every run starts after the saved 6 November actions and plays 100 new actions or until the game is won. '
+               'Under each board is what the agent said it was aiming at; on the turns where it wrote its brief or recorded '
+               'a rule, that is shown too. For the four move actions the arrow in the corner shows the direction by '
+               'convention (ACTION1 up, 2 down, 3 left, 4 right); clicks are drawn where they landed.',
+        'directional': True},
+    'brief_step2': {
+        'games': (('ar25-0c556536', 'from the start of level 4'), ('ka59-38d34dbb', 'from the start of level 2'),
+                  ('lf52-271a04aa', 'from the start of level 2'), ('sc25-635fd71a', 'from the start of level 4'),
+                  ('sk48-d8078629', 'from the start of level 3'), ('sp80-589a99af', 'from the start of level 5'),
+                  ('wa30-ee6fef47', 'from the start of level 3')),
+        'columns': {'plain': ('brief', 'ledger', (1, 2), None), 'layer': ('brief', 'brief', (1, 2), None)},
+        'title': 'Level Brief Held-Out Runs', 'h1': 'Seven held-out games, with and without the level brief',
+        'first': ['Memory layers and object ledger',
+                  'Every memory layer and the object ledger, without the level brief.'],
+        'first_short': 'without the brief',
+        'second': ['With the level brief as well',
+                   'The same layers, plus rules the agent records as confirmed and a brief it must write on its first '
+                   'turn on a level, after being shown the board that completed the level before.'],
+        'lede': 'Seven games the layer was not designed on, two runs with the level brief and two without, played in the '
+                'same night from the same start. With the brief the agent completed 17 levels in total against 10 '
+                'without: ahead in four games, level in two, behind in one (wa30). By the rule fixed before the runs '
+                'that counts as no detectable difference, because the rule calls the brief a help only if it is behind '
+                'in no game. Four runs stopped for a technical reason (three at the account\'s usage limit, one when '
+                'model calls ran past their time limit) and were played again once from the start; the page shows the '
+                'repeats.',
+        'sub': 'Every run starts after the saved 6 November actions and plays 100 new actions. Under each board is what '
+               'the agent said it was aiming at; on the turns where it wrote its brief or recorded a rule, that is shown '
+               'too. For the four move actions the arrow in the corner shows the direction by convention (ACTION1 up, '
+               '2 down, 3 left, 4 right); clicks are drawn where they landed.',
+        'directional': True},
+    'brief_set2': {
+        'games': (('cn04-2fe56bfb', 'from the start of level 3'), ('dc22-fdcac232', 'from the start of level 2'),
+                  ('lp85-305b61c3', 'from the start of level 8'), ('m0r0-492f87ba', 'from the start of level 3'),
+                  ('r11l-495a7899', 'from the start of level 6'), ('re86-8af5384d', 'from the start of level 3'),
+                  ('sb26-7fbdac44', 'from the start of level 7'), ('tn36-ef4dde99', 'from the first action'),
+                  ('tu93-0768757b', 'from the start of level 6')),
+        'columns': {'plain': ('brief', 'ledger', (1, 2), None), 'layer': ('brief', 'brief', (1, 2), None)},
+        'title': 'Level Brief Second Set', 'h1': 'Nine more held-out games, with and without the level brief',
+        'first': ['Memory layers and object ledger',
+                  'Every memory layer and the object ledger, without the level brief.'],
+        'first_short': 'without the brief',
+        'second': ['With the level brief as well',
+                   'The same layers, plus rules the agent records as confirmed and a brief it must write on its first '
+                   'turn on a level, after being shown the board that completed the level before.'],
+        'lede': 'Nine more games the layer was not designed on, two runs with the level brief and two without, played in '
+                'the same afternoon from the same start, with the layer exactly as it was for the first seven games. '
+                'With the brief the agent completed 38 levels in total against 29 without: ahead in five games (cn04, '
+                'dc22, m0r0, re86, tn36), level in four, behind in none. By the rule fixed before the runs that counts '
+                'as a help. In cn04, dc22 and m0r0 both runs with the brief completed more levels than both runs '
+                'without. In re86 and tn36 the lead is one level, no more than two runs of the same set-up differ by. '
+                'lp85, r11l and sb26 were won by every run, so they had no room to show a difference. No run had to be '
+                'repeated.',
+        'sub': 'Every run starts after the saved 6 November actions (tn36 at the first action, because the saved run '
+               'completed no level of it) and plays 100 new actions or until the game is won. Under each board is what '
+               'the agent said it was aiming at; on the turns where it wrote its brief or recorded a rule, that is shown '
+               'too. For the four move actions the arrow in the corner shows the direction by convention (ACTION1 up, '
+               '2 down, 3 left, 4 right); clicks are drawn where they landed.',
         'directional': True},
     'astra_compare': {
         'games': (('tr87-cd924810', 'from the start of level 2'), ('cd82-fb555c5d', 'from the start of level 3'),
@@ -230,11 +311,24 @@ def astra_run(game, start_level, levels, frames, index):
                       'actions_per_completed_level': per_level}}
 
 
+def folder_of(prefix, game, arm, n, stamp):
+    """The folder whose run counts: the first attempt, or its one repeat ('-again', played only when the first
+    ended with a problem; level_brief_v1/runs.py)."""
+    first = level_runs.RUNS / ('%s-%s-%s-%d-%s' % (prefix, game.split('-')[0], arm, n, stamp))
+    again = first.with_name(first.name + '-again')
+    return again if (again / 'events.jsonl').exists() else first
+
+
 def build(out_path, which, stamp):
     spec = SETS[which]
-    frames, index, games = [], {}, []
+    frames, index, games, running = [], {}, [], []
     for game, where in spec['games']:
         runs = []
+        folders = [folder_of(prefix, game, arm, n, fixed or stamp)
+                   for prefix, arm, numbers, fixed in spec.get('columns', {}).values() for n in numbers]
+        if any(not (f / 'events.jsonl').exists() or '"kind":"summary"' not in (f / 'events.jsonl').read_text() for f in folders):
+            running.append(game.split('-')[0])        # a run of this game has not ended: it is added on a later build
+            continue
         if game in spec.get('astra', {}):
             runs.append(astra_run(game, spec['astra'][game], spec['astra_levels'], frames, index))
         for arm in spec.get('arms', ()):
@@ -243,12 +337,14 @@ def build(out_path, which, stamp):
                 runs.append({'n': n, **one_run(folder, frames, index)})
         for column, (prefix, arm, numbers, fixed) in spec.get('columns', {}).items():
             for n in numbers:       # the column is chosen here, not by which layers the run had
-                folder = level_runs.RUNS / ('%s-%s-%s-%d-%s' % (prefix, game.split('-')[0], arm, n, fixed or stamp))
+                folder = folder_of(prefix, game, arm, n, fixed or stamp)
                 runs.append({'n': n, **one_run(folder, frames, index), 'layer': column == 'layer'})
         games.append({'g': game.split('-')[0], 'where': where, 'runs': runs})
     data = {'frames': frames, 'games': games,
             'meta': {**{k: spec[k] for k in ('h1', 'second', 'sub', 'directional')}, 'astra': bool(spec.get('astra')),
                      **{k: spec[k] for k in ('first', 'first_short', 'lede') if k in spec}}}
+    if running and 'lede' in spec:
+        data['meta']['lede'] += ' Still running and not shown yet: %s.' % ', '.join(running)
     page = PAGE.replace('__TITLE__', spec['title']).replace('__DATA__', json.dumps(data, separators=(',', ':')))
     Path(out_path).write_text(page)
     return data
