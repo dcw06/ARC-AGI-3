@@ -503,7 +503,7 @@ to the `38f41e9` code):
 - **Round 2 is complete.** State: 16,560 actions over the 25 games (cap total 17,500), 125 of 183
   levels, 7 games solved (ft09, sb26, ar25, lp85, r11l, s5i5, vc33); offline expected card score 46.20.
   The second official scorecard below counts wa30 at 1,000 actions (game score 39.81, now 41.44), so it
-  shows 46.13.
+  shows 46.13; the third, sent on 21 November, includes everything and shows 46.20.
 
 ### Offline checks on the caps (2026-11-20, `cap_check.py`, no model call)
 
@@ -561,6 +561,28 @@ runs).
 - Manifest: `.cache/claude_arc_runs/baseline-replay-send-20261120T233113Z/manifest.json`, copied to
   `data/scorecard_replay_manifest_2.json`; `data/recorded_actions_2.json` holds the 15,710 actions
   of this scorecard in the format of `data/recorded_actions.json`.
+
+### Third official scorecard by replay (2026-11-21 11:23 to 12:10 PST): round 2 complete
+
+At the user's request, to include wa30's last 850 actions. Scorecard:
+https://arcprize.org/scorecards/0f882c2e-0451-41bd-86c5-211a54785c56 (competition mode, same tags).
+It is the scorecard of the finished round 2: every game at its human-count cap or solved.
+
+- Before sending: `expect` 46.1982; `dry` matched all 16,560 recorded actions against the local game
+  copies; `inventory` found all 25 recorded game versions on offer.
+- All 16,560 recorded actions of the 25 games were sent, and every observation the service returned
+  hashed to the recorded one. No game stopped early, no transport error. 47 minutes, no model call.
+- Official score at close: **46.20** (46.1982), 125 of 183 levels, 16,560 actions, 7 games completed
+  (ft09, sb26, ar25, lp85, r11l, s5i5, vc33). Second replay: 46.13, 124 levels, 15,710 actions.
+  First replay (round 1): 36.29, 102 levels, 8,402 actions. 6 November: 23.16, 67 levels, 2,475
+  actions.
+- All 25 official game scores equal the scores predicted offline. Only wa30 differs from the second
+  scorecard: 39.81 to 41.44 (level 7 completed; the 682 actions on level 8 add nothing).
+- The human counts the service reports are identical to those on the 20 November scorecard.
+- Manifest: `.cache/claude_arc_runs/baseline-replay-send-20261121T192302Z/manifest.json`, copied to
+  `data/scorecard_replay_manifest_3.json`; `data/recorded_actions_3.json` holds the 16,560 actions
+  in the format of `data/recorded_actions.json` (the second file's actions are a prefix of it for
+  every game; only wa30 grew).
 
 Batch 3 (m0r0, r11l, re86, s5i5, sc25 in that order, limited to 700 new actions in total at the
 user's request: `--budget 700`), started 2026-11-19 15:35 PST on the signed-in subscription, alongside
