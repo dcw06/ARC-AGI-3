@@ -18,10 +18,13 @@ the lessons it wrote and its check of each action.
                   ledger | two runs with the level brief as well; a run repeated after a problem shows the repeat
     brief_set2    cn04, dc22, lp85, m0r0, r11l, re86, sb26, tn36, tu93 (the second held-out set): the same two
                   columns as brief_step2
+    whole_games   the games of the whole-game test (level_brief_v1/whole_games.py) that have ended: the baseline's
+                  whole game (the unchanged harness, round 2) | the whole game with every layer, both from the
+                  first action; the stamp given is the whole-game test's
     astra_compare tr87, cd82, g50t: GPT-6 Astra's public recording | unchanged | memory layers and object ledger,
                   the same runs as ledger_test, each from the level our runs started on
 
-Usage (project environment): runs_replay_page.py <out.html> <set> <batch stamp>
+Usage (project environment): runs_replay_page.py <out.html> <set> <batch stamp> [games of a whole-game test, comma-separated [page title]]
 """
 import json
 import re
@@ -169,6 +172,37 @@ SETS = {
                'too. For the four move actions the arrow in the corner shows the direction by convention (ACTION1 up, '
                '2 down, 3 left, 4 right); clicks are drawn where they landed.',
         'directional': True},
+    'whole_games': {
+        'whole': True, 'games': (), 'title': 'Whole Game Runs', 'h1': 'Whole games with every layer, beside the baseline',
+        'first': ['Baseline, the unchanged harness',
+                  'The run on the baseline scorecard, up to the same number of actions. Its log holds every board and '
+                  'action; what the agent wrote is there only for the last stretch of the game.'],
+        'first_short': 'baseline',
+        'second': ['With every layer',
+                   'Lessons after a game over and after an action that changed nothing, the list of things on the '
+                   'board, rules kept for the whole game and a brief on each new level.'],
+        'sub': 'Both columns start at the first action of the game and stop at the same cap (the human action count for '
+               'the game), or when the game is won. One run a game on each side, played on different days, so a '
+               'difference in one game may be chance. Under each board is what the agent said it was aiming at; on '
+               'the turns where it wrote its brief or recorded a rule, that is shown too. For the four move actions the '
+               'arrow in the corner shows the direction by convention (ACTION1 up, 2 down, 3 left, 4 right); clicks are '
+               'drawn where they landed.',
+        'directional': True},
+    'level_view': {
+        'level_view': True, 'games': (), 'title': 'One Level', 'h1': 'One level, with every layer and in the baseline',
+        'first': ['Baseline, the unchanged harness',
+                  'The same level in the baseline\'s game. Its log holds every board and action; what the agent wrote '
+                  'is there only for the last stretch of the game.'],
+        'first_short': 'baseline',
+        'second': ['With every layer',
+                   'Lessons after a game over and after an action that changed nothing, the list of things on the '
+                   'board, rules kept for the whole game and a brief on each new level.'],
+        'sub': 'Each column shows this one level, from its first board to the action that completed it, or to the last '
+               'action played so far. Under each board is what the agent said it was aiming at; on the turns where it '
+               'wrote its brief, recorded a rule or wrote a lesson, that is shown too. For the four move actions the '
+               'arrow in the corner shows the direction by convention (ACTION1 up, 2 down, 3 left, 4 right); clicks are '
+               'drawn where they landed.',
+        'directional': True},
     'astra_compare': {
         'games': (('tr87-cd924810', 'from the start of level 2'), ('cd82-fb555c5d', 'from the start of level 3'),
                   ('g50t-5849a774', 'from the start of level 2')),
@@ -186,7 +220,12 @@ SETS = {
 }
 
 
-def one_run(folder, frames, index):
+def one_run(folder, frames, index, whole=False, game=None, level=None):
+    """One run as page data. whole: show the game from its first action even where the run repeated saved actions
+    first (a baseline run continued over several days holds every action, but the model's replies only for the
+    last stretch), and count the levels and the actions over the whole game. game: the game to read from a log
+    that holds several (the 6 November run). level: show that level only, from its first board to the action that
+    completed it, or to the end of the log."""
     def keep(frame):
         code = rle(np.asarray(frame, dtype=np.uint8))
         if code not in index:
@@ -196,9 +235,12 @@ def one_run(folder, frames, index):
 
     folder = Path(folder)
     events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
+    if game:
+        events = [e for e in events if e.get('game_id', game) == game]
     config = next(e['config'] for e in events if e['kind'] == 'configuration')
-    start = config.get('resume_actions') or 0
-    trace = next(iter(traces.load_events(folder / 'events.jsonl', source=folder.name).values()))
+    start = 0 if whole else config.get('resume_actions') or 0
+    loaded = traces.load_events(folder / 'events.jsonl', source=folder.name)
+    trace = loaded[game] if game else next(iter(loaded.values()))
     keys = measures.keys(trace, measures.counter_mask(trace))
     transitions = [e for e in events if e['kind'] == 'transition']
     replies, bodies, at = {}, {}, None
@@ -210,9 +252,13 @@ def one_run(folder, frames, index):
             replies[at] = json.loads(event['content'])
 
     steps, lessons, slots, deaths, notes, briefs, rules = [], [], [], [], [], [], []
+    end = len(transitions)
+    if level:
+        start = next(i for i, t in enumerate(transitions) if t['before']['levels_completed'] == level - 1)
+        end = next((i + 1 for i, t in enumerate(transitions) if i >= start and t['after']['levels_completed'] >= level), end)
     board = np.asarray(transitions[start]['before']['frames'][-1], dtype=np.uint8)
     first = keep(board)
-    for i in range(start, len(transitions)):
+    for i in range(start, end):
         t, reply, body = transitions[i], replies.get(i, {}), bodies.get(i, {})
         action = t['action']
         chosen = t['before']['state'] != 'GAME_OVER' and action['action_id'] != 0
@@ -263,9 +309,21 @@ def one_run(folder, frames, index):
             row['lesson'] = number
         steps.append(row)
         board = np.asarray(t['after']['frames'][-1], dtype=np.uint8)
-    summary = level_runs.summary(folder)
+    if whole or level:
+        per_level, count = [], 0
+        for row in steps:
+            count += 1
+            if row['s'] == 'level':
+                per_level.append(count)
+                count = 0
+        summary = {'level_at_start': level or 1, 'changed_nothing': sum(row['none'] for row in steps),
+                   'levels_completed_in_new_actions': len(per_level) if level else steps[-1]['lvl'] if steps else 0,
+                   'game_overs': sum(row['s'] == 'dead' for row in steps), 'lessons_kept': len(lessons),
+                   'actions_per_completed_level': per_level}
+    else:
+        summary = level_runs.summary(folder)
     return {'layer': bool(config.get('no_effect_lessons')), 'has_layers': bool(config.get('no_effect_lessons')),
-            'start': start, 'first': first, 'steps': steps, 'briefs': briefs, 'rules': rules,
+            'start': start, 'from_level': level, 'first': first, 'steps': steps, 'briefs': briefs, 'rules': rules,
             'lessons': lessons, 'deaths': deaths, 'notes': notes, 'level_at_start': summary['level_at_start'],
             'stats': {k: summary[k] for k in ('changed_nothing', 'levels_completed_in_new_actions', 'game_overs',
                                               'lessons_kept', 'actions_per_completed_level')}}
@@ -319,9 +377,69 @@ def folder_of(prefix, game, arm, n, stamp):
     return again if (again / 'events.jsonl').exists() else first
 
 
-def build(out_path, which, stamp):
+def whole_games(stamp, frames, index, only=None):
+    """(games, opening line) for a whole-game test: every game that is no longer playing (ended, or halted on
+    calls that ran past the time limit), the baseline run beside it. only: the games to show, the others are
+    named in the opening line (all the games of a test do not fit in one page)."""
+    from research.level_brief_v1 import whole_games as W
+    if only and not set(only) <= {game.split('-')[0] for game in W.GAMES}:
+        from research.level_brief_v1 import whole_games_rest  # noqa: F401  (the second set of games)
+    reference = json.loads(W.BASELINE.read_text())['expected']
+    source = {row['game']: row for row in reference}
+    games, open_games = [], []
+    for group in W.GROUPS.values():
+        for game in group:
+            parts = W.parts(game, stamp)
+            state = W.state_of(parts[-1]) if parts else 'not started'
+            if state not in ('done', 'stopped') or (only and game.split('-')[0] not in only):
+                open_games.append(game.split('-')[0] + ('' if state in ('done', 'stopped') else ' (%s)' % state))
+                continue
+            base, mine = source[game], one_run(parts[-1], frames, index, whole=True)
+            theirs = one_run(ROOT / base['source'], frames, index, whole=True, game=game)
+            levels, count = mine['stats']['levels_completed_in_new_actions'], len(mine['steps'])
+            where = '%s, %d of %d levels in %d actions; the baseline: %d of %d in %d' % (
+                'won' if levels == base['levels'] else 'ended at its cap' if state == 'done' else 'halted on slow calls',
+                levels, base['levels'], count,
+                base['levels_completed'], base['levels'], base['actions'])
+            games.append({'g': game.split('-')[0], 'where': where,
+                          'runs': [{'n': 1, **theirs, 'layer': False}, {'n': 1, **mine, 'layer': True}]})
+    mine = sum(g['runs'][1]['stats']['levels_completed_in_new_actions'] for g in games)
+    theirs = sum(g['runs'][0]['stats']['levels_completed_in_new_actions'] for g in games)
+    lede = ('%d of the %d games of this whole-game test. With every layer on, the agent completed %d levels in %d '
+            'actions in these games; the baseline completed %d in %d. A game marked as halted stopped before its cap '
+            'because the model\'s reply to one turn kept running past the time limit; it is shown up to there.%s' % (
+                len(games), len(W.GAMES), mine, sum(len(g['runs'][1]['steps']) for g in games), theirs,
+                sum(len(g['runs'][0]['steps']) for g in games),
+                ' Not on this page: %s.' % ', '.join(open_games) if open_games else ''))
+    return games, lede
+
+
+def level_view(folder, game, level, frames, index):
+    """(games, opening line): one level of one whole-game run (which may still be playing) beside the same level
+    of the baseline's game."""
+    from research.level_brief_v1 import whole_games as W
+    base = next(row for row in json.loads(W.BASELINE.read_text())['expected'] if row['game'] == game)
+    mine = one_run(folder, frames, index, whole=True, level=level)
+    theirs = one_run(ROOT / base['source'], frames, index, whole=True, game=game, level=level)
+    def said(run):
+        done = run['stats']['levels_completed_in_new_actions']
+        return '%d actions, %s' % (len(run['steps']), 'completed' if done else 'not completed')
+    where = 'level %d: %s; the baseline: %s' % (level, said(mine), said(theirs))
+    lede = ('%s, level %d. With every layer: %s, starting after action %d of the game. The baseline: %s, starting '
+            'after action %d of its game.' % (game.split('-')[0], level, said(mine), mine['start'], said(theirs), theirs['start']))
+    return [{'g': game.split('-')[0], 'where': where,
+             'runs': [{'n': 1, **theirs, 'layer': False}, {'n': 1, **mine, 'layer': True}]}], lede
+
+
+def build(out_path, which, stamp, only=None):
     spec = SETS[which]
     frames, index, games, running = [], {}, [], []
+    if spec.get('level_view'):          # here `stamp` is the run folder and `only` is [game id, level]
+        games, lede = level_view(stamp, only[0], int(only[1]), frames, index)
+        spec = {**spec, 'lede': lede}
+    if spec.get('whole'):
+        games, lede = whole_games(stamp, frames, index, only)
+        spec = {**spec, 'lede': lede}
     for game, where in spec['games']:
         runs = []
         folders = [folder_of(prefix, game, arm, n, fixed or stamp)
@@ -524,7 +642,7 @@ function player(title, about, runs, id) {
     if (p === 0) {
       head.appendChild(el('span', 'num', 'Start: level ' + run.level_at_start));
       now.appendChild(head);
-      now.appendChild(el('p', 'cap', (run.astra ? 'The first board of this level in the recording. ' : run.start ? 'The board after the ' + run.start + ' saved actions that were repeated, the same in all four runs of this game. ' : 'The first board of the game. ')
+      now.appendChild(el('p', 'cap', (run.astra ? 'The first board of this level in the recording. ' : run.from_level ? 'The first board of level ' + run.from_level + ' in this run, after ' + run.start + ' actions. ' : run.start ? 'The board after the ' + run.start + ' saved actions that were repeated, the same in all four runs of this game. ' : 'The first board of the game. ')
         + 'Press Play, or step with Next. Click the strip to jump to an action.'));
       return;
     }
@@ -748,7 +866,9 @@ new MutationObserver(repaint).observe(document.documentElement, {attributes: tru
 
 
 if __name__ == '__main__':
-    built = build(sys.argv[1], sys.argv[2], sys.argv[3])
+    if len(sys.argv) > 5:           # a whole-game test is spread over several pages: each gets its own title
+        SETS[sys.argv[2]] = {**SETS[sys.argv[2]], 'title': sys.argv[5]}
+    built = build(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].split(',') if len(sys.argv) > 4 else None)
     print('frames', len(built['frames']), 'bytes', Path(sys.argv[1]).stat().st_size)
     for game in built['games']:
         for r in game['runs']:
