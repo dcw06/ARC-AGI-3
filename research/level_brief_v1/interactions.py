@@ -246,8 +246,18 @@ class InteractionMemory:
                     supported.setdefault(ref, dict(id=h['id'], statement=h['statement']))
             elif h['status'] == 'contradicted':
                 for item in self.saved:
-                    if item.claim['id'] == h['id']:
+                    if item.claim['id'] == h['id'] and item.claim['statement'] == h['statement']:
                         item.claim['later_disputed'] = True
+        # A directly cited rule or object note can nominate an observed change
+        # even when the temporary hypothesis list is empty.
+        basis = answer.get('learning', {}).get('basis', {})
+        for i, note in enumerate(answer.get('rule_notes', ())):
+            for ref in basis.get(f'rule_notes.{i}', ()):
+                supported.setdefault(ref, dict(id='rule_note', statement=note['rule']))
+        if 'thing_note' in answer:
+            note = answer['thing_note']
+            for ref in basis.get('thing_note', ()):
+                supported.setdefault(ref, dict(id='thing:' + note['look'], statement=note['does']))
         history = list(self.recent)
         for i, trial in enumerate(history):
             cited = supported.get(f't{trial.n}') or supported.get(f'o{trial.n}')
@@ -275,15 +285,15 @@ class InteractionMemory:
     def observe(self, n, a, action, frames, state, advanced, answer):
         self.cue = None
         b, key = frames[-1], move(action)
+        if key != 0 and (advanced or state != 'NOT_FINISHED') and a.ndim == 2:
+            # The reply can nominate an earlier change even on a losing turn.
+            # A terminal screen or a new level is not part of that comparison.
+            self.remember(answer, a)
         if a.ndim != 2 or b.ndim != 2 or not b.size or (a.shape != b.shape and not advanced and key != 0):
             self.recent.clear()
             self.examined.clear()
             return
         if advanced or key == 0:
-            if advanced:
-                # The final reply on a level can still cite a past interaction.
-                # Never compare a previous board with the next level's opening.
-                self.remember(answer, a)
             self.recent.clear()
             self.examined.clear()
             for item in self.saved:

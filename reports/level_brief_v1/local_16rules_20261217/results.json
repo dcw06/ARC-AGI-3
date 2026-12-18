@@ -1,0 +1,1011 @@
+{
+  "evaluation": "Local ARC-AGI-3 public games",
+  "dates": "2026-12-17 to 2026-12-18, Asia/Shanghai",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "rule_limit": 16,
+  "summary": {
+    "games": 25,
+    "games_solved": 22,
+    "perfect_scores": 15,
+    "score": 93.01242865533136,
+    "levels_completed": 179,
+    "levels": 183,
+    "actions": 10784,
+    "action_cap": 17500,
+    "resets": 29
+  },
+  "games": [
+    {
+      "game": "ar25-0c556536",
+      "levels_completed": 8,
+      "levels": 8,
+      "score": 100.0,
+      "actions": 263,
+      "action_cap": 750,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": 143,
+      "level_actions": [
+        19,
+        15,
+        40,
+        22,
+        28,
+        53,
+        39,
+        47
+      ],
+      "level_baseline_actions": [
+        32,
+        50,
+        75,
+        37,
+        89,
+        159,
+        233,
+        73
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "bp35-0a0ad940",
+      "levels_completed": 8,
+      "levels": 9,
+      "score": 63.81820352234139,
+      "actions": 700,
+      "action_cap": 700,
+      "stop_reason": "action_cap",
+      "resets": 11,
+      "resumed_after_action": 322,
+      "level_actions": [
+        17,
+        43,
+        36,
+        23,
+        31,
+        79,
+        267,
+        187,
+        17
+      ],
+      "level_baseline_actions": [
+        21,
+        48,
+        44,
+        38,
+        33,
+        87,
+        86,
+        131,
+        163
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        113.3194588969823,
+        115.0,
+        10.374672109301576,
+        49.07489490691756,
+        0.0
+      ]
+    },
+    {
+      "game": "cd82-fb555c5d",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 96.77530624242642,
+      "actions": 147,
+      "action_cap": 200,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        38,
+        14,
+        33,
+        27,
+        18,
+        17
+      ],
+      "level_baseline_actions": [
+        55,
+        8,
+        41,
+        21,
+        23,
+        23
+      ],
+      "level_scores": [
+        115.0,
+        32.6530612244898,
+        115.0,
+        60.49382716049383,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "cn04-2fe56bfb",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 83.49207523245984,
+      "actions": 697,
+      "action_cap": 800,
+      "stop_reason": "win",
+      "resets": 2,
+      "resumed_after_action": 300,
+      "level_actions": [
+        19,
+        31,
+        24,
+        55,
+        48,
+        520
+      ],
+      "level_baseline_actions": [
+        29,
+        54,
+        85,
+        300,
+        208,
+        113
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        4.722263313609468
+      ]
+    },
+    {
+      "game": "dc22-fdcac232",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 100.0,
+      "actions": 553,
+      "action_cap": 1250,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        46,
+        44,
+        45,
+        64,
+        161,
+        193
+      ],
+      "level_baseline_actions": [
+        59,
+        102,
+        67,
+        98,
+        324,
+        578
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "ft09-0d8bbf25",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 100.0,
+      "actions": 75,
+      "action_cap": 100,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        4,
+        7,
+        14,
+        16,
+        21,
+        13
+      ],
+      "level_baseline_actions": [
+        43,
+        12,
+        23,
+        28,
+        65,
+        37
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "g50t-5849a774",
+      "levels_completed": 7,
+      "levels": 7,
+      "score": 88.61776739488484,
+      "actions": 415,
+      "action_cap": 900,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        32,
+        31,
+        72,
+        31,
+        103,
+        63,
+        83
+      ],
+      "level_baseline_actions": [
+        78,
+        175,
+        179,
+        230,
+        96,
+        54,
+        67
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        86.86963898576681,
+        73.46938775510203,
+        65.16185222818987
+      ]
+    },
+    {
+      "game": "ka59-38d34dbb",
+      "levels_completed": 7,
+      "levels": 7,
+      "score": 91.79839586835416,
+      "actions": 556,
+      "action_cap": 750,
+      "stop_reason": "win",
+      "resets": 1,
+      "resumed_after_action": null,
+      "level_actions": [
+        28,
+        61,
+        64,
+        50,
+        27,
+        203,
+        123
+      ],
+      "level_baseline_actions": [
+        28,
+        109,
+        51,
+        51,
+        33,
+        132,
+        326
+      ],
+      "level_scores": [
+        100.0,
+        115.0,
+        63.5009765625,
+        104.03999999999999,
+        115.0,
+        42.28202577106943,
+        115.0
+      ]
+    },
+    {
+      "game": "lf52-271a04aa",
+      "levels_completed": 10,
+      "levels": 10,
+      "score": 98.82573136206355,
+      "actions": 1097,
+      "action_cap": 1350,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        8,
+        37,
+        48,
+        52,
+        96,
+        100,
+        222,
+        70,
+        408,
+        56
+      ],
+      "level_baseline_actions": [
+        32,
+        81,
+        60,
+        71,
+        205,
+        148,
+        244,
+        109,
+        164,
+        225
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        16.157247212610535,
+        115.0
+      ]
+    },
+    {
+      "game": "lp85-305b61c3",
+      "levels_completed": 8,
+      "levels": 8,
+      "score": 100.0,
+      "actions": 112,
+      "action_cap": 400,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        5,
+        10,
+        16,
+        13,
+        18,
+        21,
+        13,
+        16
+      ],
+      "level_baseline_actions": [
+        17,
+        38,
+        31,
+        16,
+        41,
+        60,
+        26,
+        159
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "ls20-9607627b",
+      "levels_completed": 6,
+      "levels": 7,
+      "score": 75.0,
+      "actions": 800,
+      "action_cap": 800,
+      "stop_reason": "action_cap",
+      "resets": 1,
+      "resumed_after_action": null,
+      "level_actions": [
+        15,
+        99,
+        76,
+        52,
+        60,
+        165,
+        333
+      ],
+      "level_baseline_actions": [
+        22,
+        123,
+        73,
+        84,
+        96,
+        192,
+        186
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        92.26108033240997,
+        115.0,
+        115.0,
+        115.0,
+        0.0
+      ]
+    },
+    {
+      "game": "m0r0-492f87ba",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 100.0,
+      "actions": 228,
+      "action_cap": 1150,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        16,
+        23,
+        68,
+        15,
+        56,
+        50
+      ],
+      "level_baseline_actions": [
+        30,
+        111,
+        203,
+        26,
+        500,
+        237
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "r11l-495a7899",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 100.0,
+      "actions": 81,
+      "action_cap": 250,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        5,
+        12,
+        11,
+        15,
+        19,
+        19
+      ],
+      "level_baseline_actions": [
+        22,
+        33,
+        51,
+        26,
+        52,
+        49
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "re86-8af5384d",
+      "levels_completed": 8,
+      "levels": 8,
+      "score": 100.0,
+      "actions": 609,
+      "action_cap": 1300,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        20,
+        36,
+        47,
+        48,
+        63,
+        55,
+        137,
+        203
+      ],
+      "level_baseline_actions": [
+        26,
+        42,
+        86,
+        108,
+        189,
+        139,
+        424,
+        241
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "s5i5-18d95033",
+      "levels_completed": 8,
+      "levels": 8,
+      "score": 100.0,
+      "actions": 276,
+      "action_cap": 650,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        13,
+        39,
+        43,
+        30,
+        40,
+        25,
+        47,
+        39
+      ],
+      "level_baseline_actions": [
+        20,
+        89,
+        106,
+        54,
+        162,
+        38,
+        86,
+        83
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "sb26-7fbdac44",
+      "levels_completed": 8,
+      "levels": 8,
+      "score": 100.0,
+      "actions": 124,
+      "action_cap": 150,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        9,
+        15,
+        15,
+        15,
+        17,
+        19,
+        17,
+        17
+      ],
+      "level_baseline_actions": [
+        18,
+        28,
+        18,
+        19,
+        31,
+        23,
+        58,
+        18
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        112.11072664359862
+      ]
+    },
+    {
+      "game": "sc25-635fd71a",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 77.99640039031681,
+      "actions": 263,
+      "action_cap": 350,
+      "stop_reason": "win",
+      "resets": 1,
+      "resumed_after_action": null,
+      "level_actions": [
+        37,
+        5,
+        44,
+        29,
+        36,
+        112
+      ],
+      "level_baseline_actions": [
+        36,
+        6,
+        32,
+        83,
+        143,
+        50
+      ],
+      "level_scores": [
+        94.66764061358657,
+        115.0,
+        52.892561983471076,
+        115.0,
+        115.0,
+        19.929846938775512
+      ]
+    },
+    {
+      "game": "sk48-d8078629",
+      "levels_completed": 8,
+      "levels": 8,
+      "score": 100.0,
+      "actions": 506,
+      "action_cap": 1100,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        36,
+        60,
+        50,
+        121,
+        68,
+        41,
+        65,
+        65
+      ],
+      "level_baseline_actions": [
+        61,
+        177,
+        101,
+        103,
+        230,
+        181,
+        125,
+        92
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        72.46089747968037,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "sp80-589a99af",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 100.0,
+      "actions": 210,
+      "action_cap": 550,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        4,
+        8,
+        21,
+        73,
+        52,
+        52
+      ],
+      "level_baseline_actions": [
+        39,
+        58,
+        25,
+        148,
+        96,
+        152
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "su15-1944f8ab",
+      "levels_completed": 9,
+      "levels": 9,
+      "score": 100.0,
+      "actions": 182,
+      "action_cap": 400,
+      "stop_reason": "win",
+      "resets": 1,
+      "resumed_after_action": null,
+      "level_actions": [
+        8,
+        13,
+        21,
+        18,
+        66,
+        18,
+        8,
+        14,
+        16
+      ],
+      "level_baseline_actions": [
+        22,
+        42,
+        26,
+        115,
+        36,
+        31,
+        8,
+        40,
+        41
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        29.752066115702476,
+        115.0,
+        100.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "tn36-ef4dde99",
+      "levels_completed": 7,
+      "levels": 7,
+      "score": 88.19188639643185,
+      "actions": 349,
+      "action_cap": 350,
+      "stop_reason": "win",
+      "resets": 1,
+      "resumed_after_action": null,
+      "level_actions": [
+        30,
+        13,
+        10,
+        30,
+        22,
+        24,
+        220
+      ],
+      "level_baseline_actions": [
+        32,
+        72,
+        26,
+        40,
+        30,
+        55,
+        62
+      ],
+      "level_scores": [
+        113.77777777777777,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        7.942148760330578
+      ]
+    },
+    {
+      "game": "tr87-cd924810",
+      "levels_completed": 6,
+      "levels": 6,
+      "score": 100.0,
+      "actions": 271,
+      "action_cap": 450,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        35,
+        42,
+        43,
+        42,
+        57,
+        52
+      ],
+      "level_baseline_actions": [
+        54,
+        58,
+        40,
+        45,
+        71,
+        146
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        86.5332612222823,
+        114.79591836734693,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "tu93-0768757b",
+      "levels_completed": 9,
+      "levels": 9,
+      "score": 100.0,
+      "actions": 211,
+      "action_cap": 500,
+      "stop_reason": "win",
+      "resets": 3,
+      "resumed_after_action": null,
+      "level_actions": [
+        18,
+        15,
+        19,
+        17,
+        37,
+        29,
+        14,
+        33,
+        29
+      ],
+      "level_baseline_actions": [
+        19,
+        16,
+        34,
+        42,
+        123,
+        80,
+        14,
+        23,
+        111
+      ],
+      "level_scores": [
+        111.41975308641976,
+        113.77777777777777,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        100.0,
+        48.57667584940313,
+        115.0
+      ]
+    },
+    {
+      "game": "vc33-5430563c",
+      "levels_completed": 7,
+      "levels": 7,
+      "score": 100.0,
+      "actions": 209,
+      "action_cap": 450,
+      "stop_reason": "win",
+      "resets": 0,
+      "resumed_after_action": null,
+      "level_actions": [
+        6,
+        9,
+        23,
+        21,
+        67,
+        30,
+        53
+      ],
+      "level_baseline_actions": [
+        7,
+        18,
+        44,
+        61,
+        131,
+        34,
+        152
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0,
+        115.0
+      ]
+    },
+    {
+      "game": "wa30-ee6fef47",
+      "levels_completed": 7,
+      "levels": 9,
+      "score": 60.79494997400527,
+      "actions": 1850,
+      "action_cap": 1850,
+      "stop_reason": "action_cap",
+      "resets": 8,
+      "resumed_after_action": null,
+      "level_actions": [
+        27,
+        56,
+        80,
+        99,
+        111,
+        48,
+        106,
+        1323,
+        0
+      ],
+      "level_baseline_actions": [
+        71,
+        119,
+        183,
+        98,
+        368,
+        68,
+        79,
+        442,
+        415
+      ],
+      "level_scores": [
+        115.0,
+        115.0,
+        115.0,
+        97.99000102030406,
+        115.0,
+        115.0,
+        55.5446778212887,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "recorded_code_sha256": {
+    "research/claude_arc_v1/policy.py": "cf5dcee2b0581267c7b3fd55779bbecda6bd6f9e6d421715f3ff4cffd80b6644",
+    "research/claude_arc_v1/things.py": "dd259f05072b8bd9907420300ec74c1003f90785bac5ad629cb2cc3542b62fac",
+    "research/claude_arc_v1/config.py": "95a328c2339f0875fa31f7fc9ce9976d86e5b566259bdd21ace56158f047a84b",
+    "research/claude_arc_v1/run.py": "496997d5d71f6d960cc5a95bef57e47095b13e9d64aaed9c5f6a89e6a2a4e92c",
+    "research/level_brief_v1/runs.py": "f6d3297aa17a77606bfa31e3c3a2241948ed91464979068d4df43809ac1050ae",
+    "research/level_brief_v1/whole_games.py": "fd25198037b9b5c1a07e4dd3da0b353fd3f9e4c1b03b2752cfdb0fb12cf9281c",
+    "research/action_waste_v1/level_runs.py": "ac3d0747235873b701dade14eb6d0202f56d85b6d9d8986be20fce0fc137a96a",
+    "research/action_waste_v1/local_game.py": "441c201f3db1004edea132a916a6679d9f8b7d4e392fe090554b8bd7728a7c5a",
+    "research/level_brief_v1/alternative_runs.py": "3f4270bbf4f5481334a91d09202f6ab5d7be3fd0a5e3b63b27cfb4ea8e726bef",
+    "research/level_brief_v1/alternatives.py": "949d1b953c2b6b048757f33178fec5bbd463d0482402a1677a354fbaa1ee7c2b",
+    "research/level_brief_v1/interactions.py": "c377f940ffb1c5186923c2cdb1ebf0ccaeb1787c40b4324b17af27cd9ab20006",
+    "research/level_brief_v1/experiments.py": "ec9ededb7fbde0621e7ceeb2031189ec699d9a64a5d7c5a845e888e12b77112b",
+    "research/level_brief_v1/learning.py": "d16392577aed0ff62d9337a8608b0995044633d2845fc19e63af1f1013488fd5",
+    "research/level_brief_v1/review.py": "82a424e9a0d554d19518d164b7e81c4378ba775085e74599c00f1b9f40c39143",
+    "research/level_brief_v1/rule_checks.py": "168d4d90b8bf32df8981f6415c382ec57859921ad4c32b06bb3368bb38865dab"
+  }
+}

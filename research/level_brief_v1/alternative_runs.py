@@ -25,8 +25,8 @@ import time
 
 import numpy as np
 
-from research.claude_arc_v1 import audit, run
-from research.level_brief_v1 import alternatives, interactions, whole_games as W
+from research.claude_arc_v1 import audit, policy, run
+from research.level_brief_v1 import alternatives, experiments, interactions, learning, review, whole_games as W
 
 
 def card(number):
@@ -190,7 +190,30 @@ def variant(budget, restore=0):
     if original is not alternatives.Policy:
         raise RuntimeError('Start with the original layered policy')
 
-    class RestoredPolicy(interactions.InteractionPolicy):
+    # ClaudeCodeBackend looks up this factory on construction. Continuations
+    # construct it lazily, only after verifying the saved requests and boards.
+    # Scope both the policy and its schema to the dedicated variant run.
+    original_schema = policy.response_schema
+
+    def scoped_schema(stage, config=None):
+        if config is budget.config and stage == config.stage:
+            return learning.reply_schema(config)
+        return original_schema(stage, config)
+
+    class RestoredPolicy(learning.LearningPolicy):
+        @property
+        def rule_limit(self):
+            if len(self.history) < restore:
+                return original.rule_limit.fget(self)
+            return super().rule_limit
+
+        def parse(self, *args, **kwargs):
+            # Scored prefixes used the base contract. Preserve their exact rule
+            # numbering and edits while recording the outcomes for new play.
+            if len(self.history) < restore:
+                return original.parse(self, *args, **kwargs)
+            return super().parse(*args, **kwargs)
+
         def request(self, *args, **kwargs):
             # Keep learning from the entire prefix, but reproduce the scored
             # requests even when an earlier level would also have had a cue.
@@ -200,8 +223,10 @@ def variant(budget, restore=0):
 
     try:
         run.Policy = partial(RestoredPolicy, budget=budget)
+        policy.response_schema = scoped_schema
         yield
     finally:
+        policy.response_schema = original_schema
         run.Policy = original
 
 
@@ -232,17 +257,21 @@ def play(args):
     suffix = f'-L{span}-opening' if args.from_opening else ''
     name = f'{arm}-{game.split("-")[0]}{suffix}-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}'
     folder = W.L.RUNS / name
-    model = W.ClaudeCodeBackend(cfg, W.Budget(cfg))
-    backend = Trial(cfg, row, folder, cue, args.control, model)
-    evidence = run.Evidence(folder)
-    hashes = {**W.code_hashes(), **{str(p.relative_to(W.ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-                                  for p in (Path(__file__), Path(alternatives.__file__), Path(interactions.__file__))}}
-    evidence.write('source_bindings', arm=arm, restored=start, source=row['source'] if start else None,
-                   card=args.card, level=args.level, through_level=last,
-                   from_opening=args.from_opening, action_allowance=cap-start,
-                   code_sha256=hashes)
-    print(json.dumps(dict(run=name, restored=start, action_allowance=cap-start)), flush=True)
-    with nullcontext() if args.control else variant(backend.budget, start):
+    budget = W.Budget(cfg)
+    with nullcontext() if args.control else variant(budget, start):
+        model = W.ClaudeCodeBackend(cfg, budget)
+        backend = Trial(cfg, row, folder, cue, args.control, model)
+        evidence = run.Evidence(folder)
+        files = (Path(__file__), Path(alternatives.__file__), Path(interactions.__file__),
+                 Path(experiments.__file__), Path(learning.__file__), Path(review.__file__),
+                 Path(learning.rule_checks.__file__))
+        hashes = {**W.code_hashes(), **{str(p.relative_to(W.ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                                      for p in files}}
+        evidence.write('source_bindings', arm=arm, restored=start, source=row['source'] if start else None,
+                       card=args.card, level=args.level, through_level=last,
+                       from_opening=args.from_opening, action_allowance=cap-start,
+                       code_sha256=hashes)
+        print(json.dumps(dict(run=name, restored=start, action_allowance=cap-start)), flush=True)
         result = run.evaluate(cfg, backend, W.L.LocalGame(game), evidence)
     audit.audit(folder)
     print(json.dumps(dict(run=name, restored=start, games=result['games'], problems=result['problems'])))

@@ -24,7 +24,11 @@ MUST_MATCH = ('model', 'stage', 'effort', 'thinking', 'grid_encoding', 'history_
 # A saved run that itself used these cannot be told apart action by action, so it is refused.
 MUST_BE_OFF = ('model_may_reset', 'stall_window', 'stall_level_ratio', 'recovery_pricing', 'replay_after_reset',
                'resume_actions', 'pin_game_overs', 'game_over_lessons', 'state_objective', 'no_effect_lessons', 'object_ledger', 'pattern_relations',
-               'level_brief')
+               'level_brief', 'frames_in_between', 'level_notes', 'tidy_stores', 'seek_unknowns', 'memory_when_long',
+               'fresh_look_floor', 'fresh_look_ratio', 'fresh_look_cycles', 'fresh_look_own_turns',
+               'expect_checks', 'revisit_notes', 'late_switches_from', 'plan_ahead', 'revisit_bars',
+               'attempts', 'attempts_restart', 'time_guard', 'attempt_plan', 'attempt_untried',
+               'restart_tested', 'plan_budget', 'game_over_choice', 'progress_reflection')
 KINDS = ('configuration', 'initial_observation', 'model_returned', 'transition')
 
 

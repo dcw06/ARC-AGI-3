@@ -22,7 +22,22 @@ given back one by one, and each request the harness builds must equal the reques
 agent's notes, lessons, rules and briefs are rebuilt exactly. The model is asked again only from the action the
 stopped part did not finish. Each part has its own folder; the last part holds the whole game.
 
+For the game-over choice variant, pass choice_settings(game) as config to next_part with a fresh stamp.
+It keeps the scored settings and adds one required answer after each loss. The agent records whether it sees
+an alternative, chooses "change" or "retry", and explains why. Each accepted choice is a game_over_choice
+event in events.jsonl, linked to the losing transition by "after". Only the latest choice on the current
+level is shown to the agent. When no playable turn remains, a separate call asks for the note alone within
+the existing call and time limits. The original settings() and the archived experiment commands stay unchanged.
+
+For new runs, reflection_settings(game) adds a progress review after every 30 actions on an unfinished
+level, including resets. The next regular move carries the answer, even when a game-over choice is also
+due. Only the previous review on this level is shown, and only at a review. The agent sees elapsed
+level actions. The cap stays in the controller. The choice_batch, choice_levels and choice_sequence
+runners use these settings for new plans.
+
     whole_games.py check                      no model call: the game files, the caps, the first request
+    whole_games.py choice-settings <game id>  print the 85.37 harness config with game_over_choice enabled
+    whole_games.py reflection-settings <game id>  print the configuration with both reviews enabled
     whole_games.py replay <run folder>        no model call: repeats a finished run from its saved replies and
                                               compares every request and every action with it
     whole_games.py rehearse <game id>         no model call: a short game with a stand-in for the model, stopped
@@ -87,6 +102,17 @@ def settings(game, cap=None):
                        'max_model_calls': cap + cap // 4 + 40, **R.ARMS['brief']})
 
 
+def choice_settings(game, cap=None):
+    """The scored harness plus a choice after each loss. Use the scored cap for any of the 25 games."""
+    cap = CAPS[game.split('-')[0]] if cap is None else cap
+    return replace(settings(game, cap), game_over_choice=True)
+
+
+def reflection_settings(game, cap=None):
+    """The game-over variant plus in-play progress reviews."""
+    return replace(choice_settings(game, cap), progress_reflection=True)
+
+
 def name_of(game, stamp, part):
     return 'whole-%s-%s%s' % (game.split('-')[0], stamp, '-c%d' % part if part else '')
 
@@ -135,7 +161,7 @@ def replies_of(folder):
             request = event['request']
         elif event['kind'] == 'model_returned':
             found.append((request, event['content'], event['metadata'], event.get('elapsed_seconds')))
-        elif event['kind'] == 'transition':
+        elif event['kind'] == 'transition' or (event['kind'] == 'game_over_choice' and event['final']):
             last = len(found)
     return found[:last]
 
@@ -156,12 +182,12 @@ class Continued:
     def last_record(self):
         return self.real.last_record if self.record is None and self.real is not None else self.record
 
-    def complete(self, request):
+    def complete(self, request, schema=None):
         if not self.saved:
             if self.real is None:
                 raise KeyboardInterrupt()          # a check without the model ends where the saved replies end
             self.record = None
-            return self.real.complete(request)
+            return self.real.complete(request, schema=schema) if schema is not None else self.real.complete(request)
         want, content, record, seconds = self.saved[0]
         if json.dumps(request, sort_keys=True) != json.dumps(want, sort_keys=True):
             raise NotTheSameRequest('request %d differs from the saved one' % (self.given + 1))
@@ -393,6 +419,10 @@ if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else ''
     if command == 'check' and len(sys.argv) == 2:
         check()
+    elif command == 'choice-settings' and len(sys.argv) == 3:
+        print(json.dumps(choice_settings(sys.argv[2]).public(), indent=2))
+    elif command == 'reflection-settings' and len(sys.argv) == 3:
+        print(json.dumps(reflection_settings(sys.argv[2]).public(), indent=2))
     elif command == 'replay' and len(sys.argv) == 3:
         replay(sys.argv[2])
     elif command == 'rehearse' and len(sys.argv) == 3:

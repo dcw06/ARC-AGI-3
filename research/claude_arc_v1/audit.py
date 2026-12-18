@@ -81,8 +81,10 @@ def audit(folder):
             action = row['action']
             data = action['action_data']
             if (action['action_id'] == 0 and type(action['action_id']) is int
-                    and current[game]['state'] != 'GAME_OVER' and config.get('model_may_reset')):
-                # Recovery study: a reset from a live position, never before the attempt's first action.
+                    and current[game]['state'] != 'GAME_OVER'
+                    and (config.get('model_may_reset') or config.get('attempts_restart'))):
+                # Recovery study, or the agent's own restart (attempts_restart): a reset from a live position, never
+                # before the attempt's first action.
                 if data or not since_restart.get(game):
                     raise ValueError('illegal model reset')
             elif action['action_id'] == 0 and type(action['action_id']) is int:

@@ -80,10 +80,12 @@ class LocalGame:
 
     def dispatch(self, client, decision):
         before = client.observation
-        try:   # the live adapter's legality rule: RESET only after GAME_OVER
+        try:   # the live adapter's legality rule: RESET only after GAME_OVER (or from the list of a fresh look,
+            # or as the agent's own restart in one of its two cases: attempts_restart)
             serialize_action(decision, game_id=client.game_id, guid=before.guid,
                              legal_actions=before.available_actions,
-                             allow_level_reset=before.state is GameState.GAME_OVER)
+                             allow_level_reset=before.state is GameState.GAME_OVER
+                             or decision.source in ('controller_fresh_look', 'agent_restart'))
         except Exception as exc:
             raise PreDispatchFailure(str(exc)) from exc
         result = perform(client.engine, {'action_id': decision.action_id, 'action_data': dict(decision.action_data)})

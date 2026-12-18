@@ -8,9 +8,9 @@ from contextlib import contextmanager
 
 from agent.action import ActionDecision
 from agent.framework_adapter import PreDispatchFailure
-from .backends import BudgetExceeded
+from .backends import DEADLINE, BudgetExceeded
 from .transport import TransportFailure
-from .policy import Policy, observation_value
+from .policy import CYCLE_IDLE, FINAL_CHOICE_SCHEMA, Policy, lower_effort, observation_value
 from . import recovery, resume
 
 
@@ -52,8 +52,67 @@ class Evidence:
         self.stream.close()
 
 
+def fresh_look(config, backend, policy, evidence, game, index, before):
+    """One fresh look (config.fresh_look_floor): the list of actions the model wrote, or an empty list when the
+    call failed, was refused or held no usable list; play then goes on as it would have without the look. The
+    call is sent once. An account that cannot serve further calls still ends the attempt, as on any turn."""
+    request = policy.fresh_request(before)
+    backend.budget.check()
+    evidence.write('fresh_look_entered', game_id=game, action_index=index, look=policy.fresh_looks + 1, request=request)
+    try:
+        result = backend.complete(request, schema=json.dumps(policy.fresh_schema(), separators=(',', ':')),
+                                  timeout=config.fresh_look_seconds)
+        evidence.write('fresh_look_returned', game_id=game, content=result.content, metadata=backend.last_record,
+                       elapsed_seconds=result.elapsed_seconds)
+        value = policy.fresh_parse(result.content)
+    except (BudgetExceeded, PermissionError):
+        raise
+    except Exception as exc:
+        evidence.write('fresh_look_passed_over', game_id=game, action_index=index, error_type=type(exc).__name__,
+                       error=str(exc)[:500], backend_record=backend.last_record)
+        value = None
+    policy.fresh_taken(value)
+    return list(value['plan']) if value else []
+
+
+def final_choice(config, backend, policy, evidence, game, observation, fatal, remaining, sleep):
+    """A loss with no playable turn left still gets a note. Never dispatch from this call."""
+    options = ({'schema': json.dumps(FINAL_CHOICE_SCHEMA, separators=(',', ':'))}
+               if config.backend == 'claude_code' else {})
+    rejection = None
+    for attempt in range(1 + config.model_retries_per_action):
+        if remaining() <= 0:
+            raise TimeoutError('study deadline before final game_over_choice')
+        backend.budget.check()
+        request = policy.final_choice_request(observation, fatal, rejection)
+        evidence.write('model_entered', game_id=game, action_index=len(policy.history), attempt=attempt,
+                       purpose='game_over_choice', request=request)
+        try:
+            result = backend.complete(request, **options)
+            evidence.write('model_returned', game_id=game, content=result.content, metadata=backend.last_record,
+                           purpose='game_over_choice', elapsed_seconds=result.elapsed_seconds)
+            choice = policy.parse_final_choice(result.content)
+        except (ValueError, TransportFailure) as exc:
+            if attempt == config.model_retries_per_action:
+                raise
+            evidence.write('model_failed_retrying', game_id=game, action_index=len(policy.history), attempt=attempt,
+                           error_type=type(exc).__name__, error=str(exc)[:500], backend_record=backend.last_record)
+            if isinstance(exc, TransportFailure):
+                sleep(max(0, min(config.model_retry_backoff_seconds, remaining())))
+            else:
+                rejection = str(exc)
+        else:
+            evidence.write('game_over_choice', game_id=game, after=fatal, final=True, **choice)
+            return
+
+
 def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_at=None, sleep=time.sleep,
              on_scorecard=None):
+    if config.time_guard:
+        # Before anything is opened: a request sent again after a lost reply names its effort to the backend.
+        import inspect
+        if 'effort' not in inspect.signature(backend.complete).parameters:
+            raise ValueError('time_guard needs a backend whose complete() takes effort')
     start, rows, problems = now() if started_at is None else started_at, [], []
     card, close_result, selected = None, None, []
     def remaining():
@@ -122,6 +181,8 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                 # Recovery study state; all of it stays empty in the control.
                 tracker = recovery.Tracker(client.observation.latest_frame) if config.recovery_on else None
                 saved, replay = [], []
+                listed = []     # what is left of the list a fresh look wrote (fresh_look)
+                idle = 0        # actions of that list in a row that left the board as it was (fresh_look_cycles)
                 if game in resumed:
                     if client.observation.canonical_hash != resumed[game]['initial_sha256']:
                         raise resume.Diverged('the first board differs from the saved run')
@@ -142,6 +203,32 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                     before = client.observation
                     expected = context = None   # saved observation hash to check; recovery facts for this turn
                     chosen_by_model = True
+                    if config.fresh_look_on and state == 'NOT_FINISHED':
+                        if not listed and policy.fresh_due(before):
+                            listed, idle = fresh_look(config, backend, policy, evidence, game, index, before), 0
+                        # a RESET with nothing done since the level began or restarted would restart the whole
+                        # game; the board is already the one the level begins on, so it is left out
+                        had = bool(listed)
+                        while listed and listed[0]['action_id'] == 0 and policy.untouched():
+                            listed.pop(0)
+                        if had and not listed and config.fresh_look_cycles:
+                            # nothing was left of the list but that restart: it ends here, and what follows a
+                            # list is counted from here (left unrecorded, the look kept no ending, and the
+                            # request of the next look could not be built)
+                            nothing = 'what was left of it was a restart of a level that had only just begun'
+                            evidence.write('fresh_look_list_ended', game_id=game, action_index=index, actions_left=0,
+                                           why=nothing)
+                            policy.fresh_list_over(nothing)
+                        if listed and listed[0]['action_id'] and listed[0]['action_id'] not in before.available_actions:
+                            evidence.write('fresh_look_list_ended', game_id=game, action_index=index, actions_left=len(listed),
+                                           why='ACTION%d is not offered' % listed[0]['action_id'])
+                            if config.fresh_look_cycles:
+                                policy.fresh_list_over('its next action, ACTION%d, was not offered' % listed[0]['action_id'])
+                            listed = []
+                    if config.plan_ahead and policy.planner.queue and policy.plan_next(before) is None:
+                        # the route's next action cannot be sent from this board: it ends here, and the agent has a turn
+                        evidence.write('route_ended', game_id=game, action_index=index,
+                                       sent=policy.planner.plan.get('sent'), why=policy.planner.plan.get('ended'))
                     if saved:
                         # Repeat a saved action: no model call; the saved reply rebuilds the notes.
                         item = saved.pop(0)
@@ -169,6 +256,22 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                         answer = {'action': action, 'hypotheses': list(policy.hypotheses)}
                         chosen_by_model = False
                         row['replayed_actions'] += 1
+                    elif listed:
+                        # The next action of the list a fresh look wrote: no model call.
+                        action = listed.pop(0)
+                        decision = ActionDecision(action['action_id'], dict(action['action_data']),
+                                                  source='controller_fresh_look')
+                        answer = {'action': action, 'hypotheses': list(policy.hypotheses)}
+                        chosen_by_model = False
+                        evidence.write('fresh_look_step', game_id=game, action_index=index, actions_left=len(listed))
+                    elif config.plan_ahead and policy.plan_next(before) is not None:
+                        # The next action of a route the agent asked for (planner.py): no model call.
+                        decision = ActionDecision(policy.plan_next(before), {}, source='controller_plan')
+                        answer = {'action': {'action_id': decision.action_id, 'action_data': {}},
+                                  'hypotheses': list(policy.hypotheses)}
+                        chosen_by_model = False
+                        evidence.write('route_step', game_id=game, action_index=index,
+                                       actions_left=len(policy.planner.queue) - 1)
                     else:
                         decision, answer = None, None
                         if tracker is not None:
@@ -182,18 +285,26 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                                        'reset_pays_back': recovery.can_pay_back(left, baseline)}
                     request = policy.request(before, recovery=context) if decision is None else None
                     model_stage = decision is None
+                    route_before = policy.planner.plan if config.plan_ahead else None
+                    lost = 0        # replies to this turn's request that were lost to the time limit (time_guard)
+                    refused = None  # why the last reply of this turn was sent back, kept for a request rebuilt later
                     for attempt in range(1 + config.model_retries_per_action if model_stage else 0):
                         if attempt and remaining() <= 0:
                             raise TimeoutError('study deadline during model retry')
                         backend.budget.check()
                         evidence.write('model_entered', game_id=game, action_index=index, request=request,
-                                       **({'attempt': attempt} if config.model_retries_per_action else {}))
+                                       **({'attempt': attempt} if config.model_retries_per_action else {}),
+                                       **({'effort': lower_effort(config.effort, lost)} if lost else {}))
                         replied = False
                         try:
-                            result = backend.complete(request)
+                            # (after a lost reply the request is sent again one step of effort lower each time)
+                            result = (backend.complete(request, effort=lower_effort(config.effort, lost)) if lost
+                                      else backend.complete(request))
                             evidence.write('model_returned', game_id=game, content=result.content,
                                            metadata=backend.last_record, elapsed_seconds=result.elapsed_seconds)
                             replied = True
+                            if config.time_guard:
+                                policy.reply_took(result.elapsed_seconds)
                             decision, answer = policy.parse(result.content, before, recovery=context)
                             break
                         except Exception as exc:
@@ -206,11 +317,30 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                             if isinstance(exc, TransportFailure):
                                 # No reply (CLI error, timeout, network): wait, then resend the same request.
                                 sleep(max(0, min(config.model_retry_backoff_seconds, remaining())))
+                                if config.time_guard and policy.late() and str(exc).startswith(DEADLINE):
+                                    # Lost to the time limit: the same request would most likely be lost again, so
+                                    # the next one says what happened and is sent with less effort.
+                                    lost += 1
+                                    request = policy.request(before, recovery=context, lost=lost,
+                                                             **({'rejection': refused} if refused else {}))
                             elif replied:
                                 # A received but rejected reply: tell the model why, so the retry can correct it.
-                                request = policy.request(before, rejection='%s: %s' % (type(exc).__name__, exc),
-                                                         recovery=context)
+                                refused = '%s: %s' % (type(exc).__name__, exc)
+                                request = policy.request(before, rejection=refused,
+                                                         recovery=context, **({'lost': lost} if lost else {}))
                     model_stage = False
+                    if config.game_over_choice and 'game_over_choice' in answer:
+                        evidence.write('game_over_choice', game_id=game, after=policy.lesson_due(),
+                                       final=False, **answer['game_over_choice'])
+                    if config.progress_reflection and 'progress_reflection' in answer:
+                        evidence.write('progress_reflection', game_id=game, after=f't{index}',
+                                       level=before.levels_completed + 1, actions_on_level=policy.reflection_due(),
+                                       **answer['progress_reflection'])
+                    if config.plan_ahead and policy.planner.plan is not route_before:
+                        # the reply asked for a route: what was found, and whether its first action is sent now
+                        evidence.write('route_asked', game_id=game, action_index=index,
+                                       sent=decision.source == 'controller_plan',
+                                       route={k: v for k, v in policy.planner.plan.items() if k != 'mechanic_object'})
                     if context is not None:
                         if context['check']:
                             tracker.checked(context['check']['why'], answer['recovery'], context['baseline'])
@@ -273,6 +403,36 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                         if decision.action_id == 0 and after.levels_completed != before.levels_completed:
                             # A reset must restart the level only. Do not play on in a restarted game.
                             raise recovery.WholeGameReset('a reset changed the number of completed levels')
+                    if decision.source == 'agent_restart':
+                        # The agent's own restart (two cases only; policy.parse has checked what it wrote).
+                        row['model_restarts'] = row.get('model_restarts', 0) + 1
+                        evidence.write('attempt_restart', game_id=game, action_index=index,
+                                       restart=answer.get('restart'), attempt_note=answer.get('attempt_note'))
+                        if after.levels_completed != before.levels_completed:
+                            # A restart must restart the level only. Do not play on in a restarted game.
+                            raise recovery.WholeGameReset('a restart changed the number of completed levels')
+                    if decision.source == 'controller_plan' and not policy.planner.queue:
+                        evidence.write('route_ended', game_id=game, action_index=index,
+                                       sent=policy.planner.plan.get('sent'), why=policy.planner.plan.get('ended'))
+                    if decision.source == 'controller_fresh_look':
+                        if after.levels_completed < before.levels_completed:
+                            raise recovery.WholeGameReset('an action of a fresh look\'s list lowered the number of completed levels')
+                        completed, ended = after.levels_completed > before.levels_completed, None
+                        if completed or not listed:
+                            ended = 'the level was completed' if completed else 'every action of the list was sent'
+                        elif config.fresh_look_cycles:
+                            # a list is written for the board its own actions leave: it ends where that fails
+                            idle = idle + 1 if policy.unchanged[-1] else 0
+                            if after.state.name == 'GAME_OVER':
+                                ended = 'a GAME_OVER'
+                            elif idle >= CYCLE_IDLE:
+                                ended = '%d of its actions in a row left the board as it was' % CYCLE_IDLE
+                        if ended:
+                            evidence.write('fresh_look_list_ended', game_id=game, action_index=index, actions_left=len(listed),
+                                           why=ended)
+                            if config.fresh_look_cycles:
+                                policy.fresh_list_over(ended, completed)
+                            listed = []
                     if expected is not None and after.canonical_hash != expected:
                         if decision.source == 'controller_resume':
                             # The matched start is the point of a resume: do not play on from a different position.
@@ -287,6 +447,14 @@ def evaluate(config, backend, adapter, evidence, *, now=time.monotonic, started_
                             resets_used >= config.resets_per_game or index == config.max_actions_per_game - 1)):
                         row['stop_reason'] = row['final_state'].lower()
                         break
+                if config.game_over_choice and policy.late() and len(policy.history) > config.resume_actions:
+                    # The last allowed action may itself lose, or it may be the automatic reset after a loss.
+                    fatal = (policy.history[-1]['transition_id'] if row['final_state'] == 'GAME_OVER'
+                             else policy.lesson_due())
+                    if fatal:
+                        model_stage = True
+                        final_choice(config, backend, policy, evidence, game, client.observation, fatal, remaining, sleep)
+                        model_stage = False
             except BaseException as exc:
                 if dispatch_pending:
                     row['actions_uncertain'] += 1

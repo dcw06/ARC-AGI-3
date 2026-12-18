@@ -51,7 +51,8 @@ class ProviderStopped(BudgetExceeded):
     """The subscription cannot serve further calls (plan limit, login): stop the attempt, never retry."""
 
 
-PLAN_STOP = re.compile(r'usage limit|limit reached|hit your [a-z ]*limit|out of extra usage|credit balance'
+# ("You've hit your 5-hour limit" is one of them: a digit and a hyphen stand between "your" and "limit")
+PLAN_STOP = re.compile(r'usage limit|limit reached|hit your [a-z0-9 -]*limit|out of extra usage|credit balance'
                        r'|log ?in|authenticat|unauthori|subscription', re.IGNORECASE)
 
 
@@ -166,6 +167,10 @@ class APIBackend:
         return CompletionResult(content, inputs, outputs, time.monotonic() - begin)
 
 
+# How a reply lost to the time limit reads in the log; run.py tells such a failure from the others by it (time_guard).
+DEADLINE = 'Claude Code call exceeded its deadline'
+
+
 def run_cli(argv, stdin_text, env, cwd, timeout):
     """One owned CLI process group with an absolute timeout; no retry inside."""
     process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -244,7 +249,10 @@ class ClaudeCodeBackend:
             env[TOKEN_VARIABLE] = self.token
         return env
 
-    def complete(self, request):
+    def complete(self, request, schema=None, timeout=None, effort=None):
+        """schema and timeout: for a turn of another kind than the run's usual one (the fresh look), its own
+        reply schema as JSON text and its own time limit in seconds. effort: for a request sent again after a
+        reply was lost to the time limit (time_guard). Left out, the call is as it always was."""
         c = self.config
         if not c.live_enabled:
             raise PermissionError('live model execution is disabled')
@@ -265,10 +273,12 @@ class ClaudeCodeBackend:
                             'cli_version': '.'.join(map(str, self.version)), 'cli_changes': self.cli_changes}
         if self.account:      # which subscription answered, by the token file's name; never the token
             self.last_record['subscription_token_file'] = self.account
-        argv = [self.executable, '-p', '--model', c.model, '--effort', c.effort, '--output-format', 'json',
-                '--tools', '', '--json-schema', self.schema, '--system-prompt', messages[0]['content'],
+        if effort:      # only on a call that differs from the run's usual one
+            self.last_record['effort'] = effort
+        argv = [self.executable, '-p', '--model', c.model, '--effort', effort or c.effort, '--output-format', 'json',
+                '--tools', '', '--json-schema', schema or self.schema, '--system-prompt', messages[0]['content'],
                 '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands']
-        limit = self.timeout()
+        limit = self.timeout() if timeout is None else timeout
         if limit <= 0:
             raise TransportFailure('no model time remains')
         workdir = tempfile.mkdtemp(prefix='claude-arc-cli-')  # empty: no CLAUDE.md, project memory or settings
@@ -277,7 +287,7 @@ class ClaudeCodeBackend:
             try:
                 code, out, err = self.runner(argv, messages[1]['content'], self.environment(), workdir, limit)
             except subprocess.TimeoutExpired:
-                raise TransportFailure('Claude Code call exceeded its deadline; usage unknown')
+                raise TransportFailure(DEADLINE + '; usage unknown')
             except OSError as exc:
                 raise TransportFailure('Claude Code could not be started: ' + type(exc).__name__)
         finally:
