@@ -1,10 +1,10 @@
 # Layered harness local results
 
-The 16-rule harness scored **93.01%** across 25 public ARC-AGI-3 games on December 17–18, 2026. It completed 179 of 183 levels, solved 22 games and scored 100% on 15 games. It used 10,784 actions out of a combined allowance of 17,500.
+The 16-rule harness scored **94.01%** across 25 public ARC-AGI-3 games on December 17–18, 2026. It completed 181 of 183 levels, solved 23 games and scored 100% on 15 games. It used 10,951 actions out of a combined allowance of 17,675.
 
-These scores come from local play with Claude Opus 5.5 at high effort. Each game started at level 1 with the [original action caps](../../baseline_continue_v1/action_caps_human.json). AR25, BP35 and CN04 continued from their saved histories after interruptions. The counts include each action once. The three games that reached their action caps were BP35, LS20 and WA30.
+These scores come from local play with Claude Opus 5.5 at high effort. Each game started at level 1. The table lists the action budget for each game. The counts include each action once, including resets and moves from saved histories. Only BP35 level 9 and LS20 level 7 remained unsolved.
 
-The [results file](results.json) includes per-level action counts, human baselines, level scores, reset counts, continuation points and the source hashes recorded by the runner. Replaying the saved model replies with this checkout reproduced all 10,784 actions and the recorded outcomes. Some of these public games informed harness development, so the score measures performance on a development set.
+The [results file](results.json) includes per-level action counts, human baselines, level scores, reset counts, the last continuation point for each resumed game and the source hashes recorded by the runner. Replaying the saved model replies with this checkout reproduced all 10,951 actions and the recorded outcomes. Some of these public games informed harness development, so the score measures performance on a development set.
 
 | Game | Levels cleared | Actions used | Action cap | Local score |
 |:---|---:|---:|---:|---:|
@@ -32,7 +32,7 @@ The [results file](results.json) includes per-level action counts, human baselin
 | TR87 | 6/6 | 271 | 450 | 100.00% |
 | TU93 | 9/9 | 211 | 500 | 100.00% |
 | VC33 | 7/7 | 209 | 450 | 100.00% |
-| WA30 | 7/9 | 1,850 | 1,850 | 60.79% |
+| WA30 | 9/9 | 2,017 | 2,025 | 85.68% |
 
 ## Scoring
 
