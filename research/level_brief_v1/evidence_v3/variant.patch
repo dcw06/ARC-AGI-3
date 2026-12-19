@@ -1,0 +1,428 @@
+--- a/research/level_brief_v1/alternative_runs.py
++++ b/research/level_brief_v1/alternative_runs.py
+@@ -252,7 +252,7 @@
+     if last and last > len(row['level_actions']):
+         raise ValueError('Requested final level is outside this game')
+     cfg = replace(W.settings(game, cap), stop_after_levels=last or 0)
+-    arm = 'control' if args.control else 'alternatives'
++    arm = 'control' if args.control else 'evidence-v3'
+     span = str(args.level) if last == args.level else f'{args.level}-{last}'
+     suffix = f'-L{span}-opening' if args.from_opening else ''
+     name = f'{arm}-{game.split("-")[0]}{suffix}-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}'
+@@ -264,7 +264,7 @@
+         evidence = run.Evidence(folder)
+         files = (Path(__file__), Path(alternatives.__file__), Path(interactions.__file__),
+                  Path(experiments.__file__), Path(learning.__file__), Path(review.__file__),
+-                 Path(learning.rule_checks.__file__))
++                 Path(learning.rule_checks.__file__), Path(learning.evidence.__file__))
+         hashes = {**W.code_hashes(), **{str(p.relative_to(W.ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in files}}
+         evidence.write('source_bindings', arm=arm, restored=start, source=row['source'] if start else None,
+--- a/research/level_brief_v1/learning.py
++++ b/research/level_brief_v1/learning.py
+@@ -5,7 +5,7 @@
+ from research.claude_arc_v1.policy import RULES_NOTE, response_schema
+ from .alternatives import move
+ from .experiments import Experiment, Variations, text, plan_schema
+-from . import rule_checks
++from . import evidence, rule_checks
+ from .interactions import InteractionPolicy
+ from .review import Record
+
+@@ -44,6 +44,8 @@
+             props[name]['properties']['basis'] = basis
+     props['test'] = dict(type='object', additionalProperties=False, properties=dict(
+         fixed=short, expect=short, basis=basis, plans=plan_schema(),
++        tests_rule=dict(type='integer', minimum=1, maximum=rule_checks.LIMIT),
++        verdict=dict(type='string', enum=['supports', 'contradicts', 'inconclusive']),
+         cases=dict(type='array', minItems=2, maxItems=8, items=dict(type='string', minLength=1, maxLength=80)),
+         case=dict(type='integer', minimum=1, maximum=8), after=ref, result=short, stop=short,
+         status=dict(type='string', enum=['in_progress', 'completed'])))
+@@ -88,7 +90,10 @@
+             if name != 'level_brief':  # leave the four required sections intact
+                 item['basis'] = BASIS
+         if 'rule_notes' in contract:
+-            contract['rule_notes'][0]['rule'] = 'observed relationship and its conditions, <=300 characters'
++            contract['rule_notes'][0].update(
++                rule='Observed effect. Total rule, conditions and explanation <=300 characters.',
++                conditions='Optional observed setup, <=160 characters',
++                explanation='Optional tentative cause, <=160 characters')
+         contract['challenge'] = ('Optional {target, after: tN, difference: <=160 chars}. Target rule:N, thing:LOOK, '
+                                  'hypothesis:ID, brief, test, loss:tN or idle:tN (lesson after).')
+         instructions = body['procedure']
+@@ -101,6 +106,11 @@
+         self.variations.prompt(body)
+         self.experiment.prompt(body, len(self.history))
+         self.record.prompt(body['evidence'])
++        evidence.show_timeline(body, self.history)
++        if any('reported_exceptions' in r for r in body['evidence'].get('rules', ())):
++            instructions.append(
++                'reported_exceptions are player reports against a rule version. Check whether the conditions '
++                'still apply. Only measured_cell values are read directly from both cited transitions.')
+         if 'rule_notes' in contract:
+             rule_checks.prompt(body, self.rule_limit-len(self.rules), self.deferred_rules, self.history)
+         if 'review' in body['evidence']:
+@@ -116,6 +126,10 @@
+         n = len(self.history)
+         valid = {f't{i}' for i in range(1, n+1)}
+         for name, item in annotated(value):
++            check = item.get('comparison')
++            if (name.startswith('rule_notes.') and isinstance(check, dict)
++                    and set(check) == {'earlier', 'later', 'at'} and 'basis' not in item):
++                item['basis'] = [check['earlier'], check['later']]
+             if 'basis' in item:
+                 refs = item.pop('basis')
+                 if (not isinstance(refs, list) or not 1 <= len(refs) <= 4
+@@ -123,8 +137,11 @@
+                     raise ValueError('basis needs 1-4 different observed transition IDs before this action')
+                 citations[name] = refs
+         if 'rule_notes' in value:
++            details = {}
+             pending, checked = rule_checks.prepare(value['rule_notes'], citations, self.record,
+-                                                   self.rule_limit-len(self.rules))
++                                                   self.rule_limit-len(self.rules), details)
++            if details:
++                edits['rule_details'] = details
+             if pending:
+                 edits['deferred_rules'] = pending
+             if checked:
+@@ -134,6 +151,11 @@
+         if 'test' in value:
+             test = value.pop('test')
+             self.experiment.validate(test, n)
++            if 'tests_rule' in test:
++                slot = test['tests_rule']
++                if type(slot) is not int or not 1 <= slot <= len(self.rules):
++                    raise ValueError('tests_rule must identify a saved rule')
++                test['rule_version'] = self.record.notes[f'rule:{slot}'].written
+             if 'test' in citations and 'fixed' not in test:
+                 raise ValueError('Use basis only when opening a test. Report case results with after.')
+             edits['test'] = test
+--- a/research/level_brief_v1/rule_checks.py
++++ b/research/level_brief_v1/rule_checks.py
+@@ -1,6 +1,6 @@
+ """Checks for the preserved layered policy. All evidence comes from past observations."""
+ import numpy as np
+-from .experiments import wording
++from .experiments import text, wording
+ from .review import recall
+
+
+@@ -11,9 +11,11 @@
+     notes['maxItems'] = LIMIT
+     fields = notes['items']['properties']
+     fields['replaces']['maximum'] = LIMIT
++    for name in ('conditions', 'explanation'):
++        fields[name] = dict(type='string', minLength=1, maxLength=160)
+     pair = dict(type='array', minItems=2, maxItems=2, items=dict(type='integer', minimum=0, maximum=15))
+     fields['comparison'] = dict(
+-        type='object', additionalProperties=False, required=['earlier', 'later', 'at', 'prior', 'current'],
++        type='object', additionalProperties=False, required=['earlier', 'later', 'at'],
+         properties=dict(earlier=ref, later=ref, prior=pair, current=pair,
+                         at=dict(type='array', minItems=2, maxItems=2,
+                                 items=dict(type='integer', minimum=0, maximum=63))))
+@@ -34,9 +36,12 @@
+     """An exact observation can support a revision. It cannot prove a causal explanation."""
+     if check is None:
+         return dict(reason='Compare an original citation with a later observation before revising.')
+-    if not isinstance(check, dict) or set(check) != {'earlier', 'later', 'at', 'prior', 'current'}:
+-        raise ValueError('comparison needs earlier, later, at, prior and current')
++    required = {'earlier', 'later', 'at'}
++    if not isinstance(check, dict) or set(check) not in (required, required | {'prior', 'current'}):
++        raise ValueError('comparison needs earlier, later and at. Optional color pairs must be complete.')
+     for key, limit in (('at', 64), ('prior', 16), ('current', 16)):
++        if key not in check:
++            continue
+         pair = check[key]
+         if (not isinstance(pair, list) or len(pair) != 2
+                 or not all(type(value) is int and 0 <= value < limit for value in pair)):
+@@ -47,15 +52,16 @@
+     prior, current = (colors(history, ref, *check['at']) for ref in (a, b))
+     if prior is None or current is None:
+         return dict(reason='The cell is outside one of the cited frames.')
+-    if (prior, current) != (check['prior'], check['current']):
++    if 'prior' in check and (prior, current) != (check['prior'], check['current']):
+         return dict(reason='The saved observations disagree with the proposed comparison.',
+                     observed=dict(earlier=a, later=b, at=check['at'], prior=prior, current=current))
+     if prior == current:
+         return dict(reason='The cited cell behaved identically in both observations. Compare a distinguishing cell.')
++    check.update(prior=prior, current=current)
+     return None
+
+
+-def prepare(notes, citations, record, room):
++def prepare(notes, citations, record, room, details):
+     """Stage edits on a parsed draft. Commit only after the controller acknowledges an action."""
+     if not isinstance(notes, list) or len(notes) > LIMIT:
+         raise ValueError(f'rule_notes must contain at most {LIMIT} items')
+@@ -64,11 +70,13 @@
+     # Filter notes and move their citations together. Other stores retain their original keys.
+     bases = [citations.pop(f'rule_notes.{i}', []) for i in range(len(notes))]
+     for item, refs in zip(notes, bases):
++        extra = {k: item.pop(k) for k in ('conditions', 'explanation') if isinstance(item, dict) and k in item}
+         if (not isinstance(item, dict) or set(item) - {'comparison'} != {'rule', 'replaces'}
+                 or type(item['replaces']) is not int or not 0 <= item['replaces'] <= existing
+                 or not isinstance(item['rule'], str) or not item['rule'].strip()
+-                or len(item['rule']) > 300):
+-            raise ValueError('Use rule text up to 300 characters and an existing rule number or 0')
++                or not all(text(s) for s in extra.values())
++                or len(item['rule']) + sum(map(len, extra.values())) > 300):
++            raise ValueError('Use up to 300 characters total for rule, conditions and explanation and an existing rule number or 0')
+         number = item['replaces']
+         if number and number in replaced:
+             raise ValueError(f'Two edits replace rule {number}')
+@@ -82,7 +90,8 @@
+                 failure = dict(reason='All rule slots are in use.')
+             else:
+                 room -= 1
+-        elif old and wording(item['rule']) == wording(old.claim):
++        elif (old and wording(item['rule']) == wording(old.claim)
++              and (not extra or extra == old.details)):
+             # Cosmetic edits cannot erase citations or turn a challenge into support.
+             if old.reviews or set(refs).issubset(old.basis):
+                 continue
+@@ -94,8 +103,10 @@
+             if not failure:
+                 checked[str(number)] = check
+         if failure:
+-            pending.append(dict(**item, basis=refs, **failure))
++            pending.append(dict(**item, **extra, basis=refs, **failure))
+             continue
++        if extra:
++            details[str(len(kept))] = extra
+         if refs:
+             citations[f'rule_notes.{len(kept)}'] = refs
+         kept.append(item)
+@@ -110,9 +121,9 @@
+     rules = body['evidence']['rules']
+     protected = [r['number'] for r in rules if len(r.get('basis', ())) >= 2]
+     if protected:
+-        slot['comparison'] = ('Required to revise a protected rule. Cite earlier and later in basis. '
+-                              'Give {earlier: original tN, later: new tN, at: [x,y], prior: [before,after], '
+-                              'current: [before,after]} with colors 0-15 at that same cell in each transition.')
++        slot['comparison'] = ('To revise a protected rule, name a relevant cell with '
++                              '{earlier: original tN, later: new tN, at: [x,y]}. '
++                              'These IDs supply basis if omitted. The harness reads both color pairs.')
+         body['evidence']['protected_rules'] = protected
+         body['procedure'].append(
+             'Check the distinguishing cell against both observations. Keep the established result intact '
+--- a/research/level_brief_v1/experiments.py
++++ b/research/level_brief_v1/experiments.py
+@@ -5,6 +5,7 @@
+
+ import numpy as np
+
++from .evidence import outcome
+ from .alternatives import bounds, crop, move, pixels, view
+
+
+@@ -93,6 +94,8 @@
+     def __init__(self, history=None):
+         self.history = history
+         self.open = self.closed = None
++        self.exception = None
++        self.unverified = set()
+         self.since = 0
+         self.trial_floor = self.loss_floor = 0
+         self.tentative = {}
+@@ -131,7 +134,7 @@
+         if not isinstance(edit, dict):
+             raise ValueError('test must be an object')
+         if self.open is None:
+-            if (set(edit) - {'plans'} != {'fixed', 'cases', 'expect'} or not text(edit['fixed']) or not text(edit['expect'])
++            if (set(edit) - {'plans', 'tests_rule'} != {'fixed', 'cases', 'expect'} or not text(edit['fixed']) or not text(edit['expect'])
+                     or not isinstance(edit['cases'], list) or not 2 <= len(edit['cases']) <= 8
+                     or not all(text(c, 80) for c in edit['cases'])
+                     or len({c.strip() for c in edit['cases']}) != len(edit['cases'])):
+@@ -141,8 +144,9 @@
+             return
+         if set(edit) == {'stop'} and text(edit['stop']):
+             return
+-        if (set(edit) - {'status'} != {'case', 'after', 'result'}
++        if (set(edit) - {'status', 'verdict'} != {'case', 'after', 'result'}
+                 or edit.get('status', 'completed') not in ('in_progress', 'completed')
++                or edit.get('verdict', 'inconclusive') not in ('supports', 'contradicts', 'inconclusive')
+                 or not text(edit['result']) or not text(edit['after'])
+                 or type(edit['case']) is not int or edit['case'] not in self.open['remaining']):
+             raise ValueError('Report one remaining case with after and result, give a stop reason, or omit test')
+@@ -152,6 +156,7 @@
+             raise ValueError(f'Use an observed transition after t{self.since} for this test')
+
+     def observe(self, edit, n, reset, advanced, hypotheses, *, lost=False):
++        self.exception = None
+         if advanced:
+             self.refuted.clear()
+         elif not reset:
+@@ -186,21 +191,23 @@
+                 if plans and not pending:
+                     mismatch = check_plan(plans[edit['case']-1], self.history,
+                                           self.loss_floor if loss else self.trial_floor, end)
+-                if mismatch:
+-                    self.open['progress'] = dict(edit, status='unverified', mismatch=mismatch)
+-                elif pending:
+-                    self.open['progress'] = dict(edit, status='in_progress')
++                # A failed check may describe a real board observation. It cannot
++                # establish a counterexample for this particular planned test.
++                if 'tests_rule' in self.open and (mismatch or pending or not plans):
++                    self.unverified.add((self.open['tests_rule'], self.open['rule_version'], edit['after']))
++                if mismatch or pending:
++                    self.open['progress'] = outcome(edit, mismatch=mismatch, pending=pending)
+                 else:
+                     self.open.pop('progress', None)
+                     self.open['remaining'].remove(edit['case'])
+                     self.trial_floor = max(self.trial_floor, end)
+                     # Preserve older free-text reports for review without certifying coverage.
++                    report = outcome(edit, matched=bool(plans))
+                     if plans:
+-                        evidence = dict(edit, setup_and_inputs_matched=True,
+-                                        started=f"o{end-len(plans[edit['case']-1]['inputs'])}")
+-                    else:
+-                        evidence = dict(edit, status='unverified', setup_and_inputs_matched=False)
+-                    self.open['results'].append(evidence)
++                        report['started'] = f"o{end-len(plans[edit['case']-1]['inputs'])}"
++                        if report['verdict'] == 'contradicts' and 'tests_rule' in self.open:
++                            self.exception = (self.open['tests_rule'], self.open['rule_version'], report)
++                    self.open['results'].append(report)
+                 self.open.pop('pending_loss', None)
+                 self.since = max(self.since, end)
+                 if not self.open['remaining']:
+@@ -230,12 +237,14 @@
+             evidence['open_test'] = dict(self.open, actions_since_report=n-self.since,
+                                          actions_since_open=n-int(self.open['opened'][1:]))
+             contract['test'] = ('Optional. Report one remaining case with {case: 1-based number, after: tN, '
+-                                'status: in_progress or completed, result: text}, '
++                                'status: in_progress or completed, result: observed effect, '
++                                'optional verdict: supports, contradicts or inconclusive for the prediction}, '
+                                 'or {stop: specific reason to abandon}. Text <=160 chars.')
+             body['procedure'].append(
+                 'Use in_progress or omit test until the outcome is visible. A proposed move has no result yet. '
+                 'Complete the case using a later observation than any progress report. '
+-                'A mismatch leaves the case open. Re-establish the declared setup or stop the test. '
++                'Execution mismatch leaves a case open and cannot refute its prediction. Re-establish '
++                'the declared setup or stop. Keep ambiguous results inconclusive. '
+                 'Keep the fixed conditions while varying one case. Report only observed results since opening, '
+                 'last report or reset. Re-establish the setup after a reset. Finish remaining cases when useful '
+                 'or stop early for evidence, cost, risk or infeasibility. Distinguish unavailable cases from '
+@@ -253,6 +262,7 @@
+                     'still need testing. Respect any later_version and its evidence. Do not retry a '
+                     'refuted case just because another part of the original comparison remains open.')
+             contract['test'] = ('Optional. Give {fixed, cases, expect, plans}. fixed and expect <=160 chars. '
++                                'Optionally give tests_rule (existing number) if expect directly tests that rule. '
+                                 'cases are 2-8 distinct strings <=80 each. One plan per case in order. '
+                                 'Each plan has start (1-8 [x,y,color] cells, colors 0-15) and inputs '
+                                 '(1-32 consecutive action numbers or [x,y] clicks ending at the outcome).')
+--- a/research/level_brief_v1/review.py
++++ b/research/level_brief_v1/review.py
+@@ -7,6 +7,7 @@
+ from research.claude_arc_v1.things import look_of, regions
+ from .alternatives import crop, move, moving_effect, pixels
+ from .experiments import wording
++from .evidence import challenge as report_exception, show_rule
+ from .interactions import Trial, context
+
+
+@@ -61,6 +62,9 @@
+     nearby: tuple = ()
+     reviews: set = field(default_factory=set)
+     previous: dict | None = None
++    details: dict = field(default_factory=dict)
++    comparison: dict | None = None
++    exceptions: tuple = ()
+
+
+ @dataclass
+@@ -104,6 +108,7 @@
+         self.reviews = deque(maxlen=8)
+         self.written = set()
+         self.last_motion = None
++        self.withheld = None
+
+     def flag(self, source, contrary, reason, targets, original, linked=(), *, streak=False):
+         if not source:
+@@ -139,9 +144,10 @@
+             if key in review.targets or review.links.intersection(note.basis + note.nearby):
+                 note.reviews.add(source)
+
+-    def write(self, key, claim, basis=(), nearby=None):
++    def write(self, key, claim, basis=(), nearby=None, *, details=None, comparison=None):
+         old = self.notes.get(key)
+-        same = old is not None and wording(old.claim) == wording(claim)
++        same = (old is not None and wording(old.claim) == wording(claim)
++                and (not details or old.details == details))
+         # Hypothesis IDs can be repurposed. Do not inherit an unrelated version.
+         if key.startswith('hypothesis:') and not same:
+             old = None
+@@ -156,6 +162,10 @@
+                 old = None
+         written = old.written if same else len(self.history) - 1
+         note = Note(claim, tuple(basis), written, (nearby,) if nearby and not basis else ())
++        note.details = details or (old.details if same else {})
++        note.comparison = comparison or (old.comparison if same else None)
++        if old:
++            note.exceptions = old.exceptions
+         if basis and not key.startswith('hypothesis:'):
+             self.written.update(basis)
+         if old:
+@@ -199,14 +209,28 @@
+         edits = answer.get('learning', {})
+         basis = edits.get('basis', {})
+         nearby = f't{n-1}' if n > 1 else None
++        if policy.experiment.exception:
++            slot, version, report = policy.experiment.exception
++            key = f'rule:{slot}'
++            note = self.notes.get(key)
++            if note and note.written == version:
++                report_exception(note, report['after'], report['result'])
++        self.withheld = None
+         if 'challenge' in edits:
+             challenge = edits['challenge']
+             key = challenge['target']
+             old = self.notes[key]
+-            refs = old.basis or old.nearby
+-            source = refs[-1] if refs else f'{key}@o{old.written}'
+-            self.flag(source, [challenge['after']], challenge['difference'], [], old.claim, refs)
+-            old.reviews.add(source)
++            slot = int(key.split(':')[1]) if key.startswith('rule:') else None
++            if (slot, old.written, challenge['after']) in policy.experiment.unverified:
++                self.withheld = dict(target=key, after=challenge['after'],
++                                     reason='The planned setup or inputs were unverified for this rule.')
++            else:
++                if slot:
++                    report_exception(old, challenge['after'], challenge['difference'])
++                refs = old.basis or old.nearby
++                source = refs[-1] if refs else f'{key}@o{old.written}'
++                self.flag(source, [challenge['after']], challenge['difference'], [], old.claim, refs)
++                old.reviews.add(source)
+         for h in answer.get('hypotheses', ()):
+             key = 'hypothesis:' + h['id']
+             old = self.notes.get(key)
+@@ -239,7 +263,10 @@
+         for i, r in enumerate(notes):
+             if not r['replaces']:
+                 added += 1
+-            self.write(f"rule:{r['replaces'] or added}", r['rule'], basis.get(f'rule_notes.{i}', ()), nearby)
++            slot = r['replaces'] or added
++            self.write(f'rule:{slot}', r['rule'], basis.get(f'rule_notes.{i}', ()), nearby,
++                       details=edits.get('rule_details', {}).get(str(i)),
++                       comparison=edits.get('comparisons', {}).get(str(slot)))
+         if 'thing_note' in answer:
+             thing = answer['thing_note']
+             self.write('thing:' + thing['look'], thing['does'], basis.get('thing_note', ()), nearby)
+@@ -274,6 +301,8 @@
+                           streak=True)
+
+     def prompt(self, evidence):
++        if self.withheld:
++            evidence['withheld_challenge'] = self.withheld
+         active = {r.source for r in self.reviews}
+         recalled = evidence.get('interaction', {}).get('observed')
+         visible = {r.source for r in self.reviews if recalled in r.links}
+@@ -281,6 +310,8 @@
+             note = self.notes.get(key)
+             if not note:
+                 continue
++            if key.startswith('rule:'):
++                show_rule(item, note, self.history)
+             if not key.startswith('hypothesis:'):
+                 item['basis'] = note.basis
+                 if not note.basis:

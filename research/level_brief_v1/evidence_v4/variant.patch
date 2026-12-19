@@ -1,0 +1,57 @@
+--- a/research/level_brief_v1/alternative_runs.py
++++ b/research/level_brief_v1/alternative_runs.py
+@@ -252,7 +252,7 @@
+     if last and last > len(row['level_actions']):
+         raise ValueError('Requested final level is outside this game')
+     cfg = replace(W.settings(game, cap), stop_after_levels=last or 0)
+-    arm = 'control' if args.control else 'evidence-v3'
++    arm = 'control' if args.control else 'evidence-v4'
+     span = str(args.level) if last == args.level else f'{args.level}-{last}'
+     suffix = f'-L{span}-opening' if args.from_opening else ''
+     name = f'{arm}-{game.split("-")[0]}{suffix}-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}'
+@@ -264,7 +264,8 @@
+         evidence = run.Evidence(folder)
+         files = (Path(__file__), Path(alternatives.__file__), Path(interactions.__file__),
+                  Path(experiments.__file__), Path(learning.__file__), Path(review.__file__),
+-                 Path(learning.rule_checks.__file__), Path(learning.evidence.__file__))
++                 Path(learning.rule_checks.__file__), Path(learning.evidence.__file__),
++                 Path(learning.rule_cases.__file__))
+         hashes = {**W.code_hashes(), **{str(p.relative_to(W.ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in files}}
+         evidence.write('source_bindings', arm=arm, restored=start, source=row['source'] if start else None,
+--- a/research/level_brief_v1/learning.py
++++ b/research/level_brief_v1/learning.py
+@@ -5,7 +5,7 @@
+ from research.claude_arc_v1.policy import RULES_NOTE, response_schema
+ from .alternatives import move
+ from .experiments import Experiment, Variations, text, plan_schema
+-from . import evidence, rule_checks
++from . import evidence, rule_checks, rule_cases
+ from .interactions import InteractionPolicy
+ from .review import Record
+
+@@ -78,6 +78,7 @@
+         self.deferred_rules = []
+         self.variations = Variations()
+         self.record = Record(self.history)
++        self.cases = rule_cases.Cases(self.interactions.window)
+
+     def request(self, observation, rejection=None, recovery=None, **kwargs):
+         request = super().request(observation, rejection, recovery, **kwargs)
+@@ -113,6 +114,7 @@
+                 'still apply. Only measured_cell values are read directly from both cited transitions.')
+         if 'rule_notes' in contract:
+             rule_checks.prompt(body, self.rule_limit-len(self.rules), self.deferred_rules, self.history)
++        self.cases.prompt(body, observation.latest_frame)
+         if 'review' in body['evidence']:
+             instructions.append(REVIEW)
+         message['content'] = json.dumps(body, separators=(',', ':'), allow_nan=False)
+@@ -183,6 +185,8 @@
+             self.variations.observe(n, before.latest_frame, key, after.latest_frame)
+         self.record.learn(self, answer, n, advanced)
+         self.record.observe(self, n)
++        self.cases.observe(n, self.interactions.recent, advanced, after.state.name,
++                           len(after.frames), key == 0)
+         # Bound unsaved suggestions and expire them once superseded. Never promote one automatically.
+         changed = {r['replaces'] for r in answer.get('rule_notes', ()) if r['replaces']}
+         saved = {r['rule'] for r in self.rules}
