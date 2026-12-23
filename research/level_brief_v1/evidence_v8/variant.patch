@@ -1,0 +1,307 @@
+--- a/research/claude_arc_v1/policy.py
++++ b/research/claude_arc_v1/policy.py
+@@ -990,6 +990,8 @@
+ 
+ 
+ class Policy:
++    defer_overflow = False
++
+     def __init__(self, config):
+         self.config = config
+         self.history, self.hypotheses = [], []
+@@ -1898,6 +1900,9 @@
+                 frame[mask] = 0
+         return self.counter.key(frame)
+ 
++    def ignored_changes(self):
++        return self.counter.mask
++
+     def in_between(self, before, after):
+         """What an action showed on the way to a board equal to the one it started from: the changes in the
+         returned frame that differed most from that board (step-counter cells aside). The model is otherwise
+@@ -2306,7 +2311,7 @@
+                 if note['replaces'] and note['replaces'] in replaced:
+                     raise ValueError('two rule_notes items replace rule %d' % note['replaces'])
+                 replaced.add(note['replaces'])
+-            if len(self.rules) + sum(not note['replaces'] for note in notes) > self.rule_limit:
++            if not self.defer_overflow and len(self.rules) + sum(not note['replaces'] for note in notes) > self.rule_limit:
+                 raise ValueError('at most %d rules are kept and %d are recorded: a new rule has to replace one '
+                                  '(set replaces to its number)' % (self.rule_limit, len(self.rules)))
+         if jotting:
+@@ -2549,7 +2554,7 @@
+                             self.acted_looks.add(thing['look'])
+                 self.inventory.observe(before.latest_frame, after.frames, transition['transition_id'],
+                                        click=(data['x'], data['y']) if decision.action_id == 6 else None,
+-                                       ignore=self.counter.mask)
++                                       ignore=self.ignored_changes())
+             if self.config.attempt_untried:
+                 # The looks something has happened at or beside on this level, kept here for all its attempts: the
+                 # ledger's own marks are forgotten when most of the board changes at once.
+@@ -2739,7 +2744,7 @@
+                                     facts['level_increased'])
+                 if sending:
+                     self.planner.stepped(before.latest_frame, after.latest_frame, tid, after.state.name,
+-                                         facts['level_increased'], ignore=self.counter.mask)
++                                         facts['level_increased'], ignore=self.ignored_changes())
+         if self.config.revisit_notes:
+             if facts['level_increased']:
+                 self.trail = []
+--- a/research/level_brief_v1/alternative_runs.py
++++ b/research/level_brief_v1/alternative_runs.py
+@@ -1,32 +1,19 @@
+-"""Check saved trajectories offline or run one isolated variant of the original layered harness.
++"""Run a fresh V8 game or a paired trial from a saved level opening.
+ 
+-    python -m research.level_brief_v1.alternative_runs check
+-    python -m research.level_brief_v1.alternative_runs play GAME --send
+-
+-Fresh games use the public game IDs in the checked-in baseline and local game
+-files. Checking or restoring recorded play also requires the corresponding
+-scorecard replay manifests and local events.jsonl files.
+-
+-For a paired experiment use --card 1 (or 2) --level N --actions K. Both
+-arms restore the history up to the first cue on that level. Use --from-opening
+-to play the entire level with K fresh actions including resets. Add
+---through-level M to share that allowance across levels N through M, without
+-restoring any additional moves between levels. Add --control
+-for the unmodified policy. Only play --send can call a model.
++play GAME [--control] --send starts at the beginning. To restore an opening
++include --card, --level, --from-opening and --actions. Only play --send calls
++the model. Use a build with history links for those restored trials.
+ """
+ import argparse
+ from contextlib import contextmanager, nullcontext
+ from dataclasses import replace
+-from functools import partial
+ import hashlib
+ import json
+ from pathlib import Path
+ import time
+ 
+-import numpy as np
+-
+ from research.claude_arc_v1 import audit, policy, run
+-from research.level_brief_v1 import alternatives, experiments, interactions, learning, review, whole_games as W
++from research.level_brief_v1 import v8, whole_games as W
+ 
+ 
+ def card(number):
+@@ -43,76 +30,12 @@
+             yield json.loads(line)
+ 
+ 
+-def scan(row, stop_level=None):
+-    """Evaluate cues before each decision. Only dispatched replies may nominate prior observations."""
+-    memory = None
+-    answer = {}
+-    n = start = completed = 0
+-    cues = []
+-    current = recalled = None
+-    for event in events(row['source']):
+-        kind = event['kind']
+-        if kind == 'configuration':
+-            memory = alternatives.Alternatives(event['config']['history_limit'])
+-            observations = interactions.InteractionMemory(memory.window)
+-        if kind == 'model_returned':
+-            # A retry replaces the preceding proposal. Only read the last
+-            # reply when its corresponding action was acknowledged.
+-            answer = event['content']
+-        if kind == 'model_entered' and observations.cue and recalled is not observations.cue:
+-            recalled = observations.cue
+-            level = completed + 1
+-            cues.append(dict(level=level, move=n-start+1, after=n, kind='interaction', facts=recalled))
+-            if stop_level == level:
+-                return cues
+-        if kind == 'model_entered' and memory.cue and current is not memory.cue:
+-            current = memory.cue
+-            level = completed + 1
+-            cues.append(dict(level=level, move=n-start+1, after=n, kind=current.kind,
+-                             facts=current.facts.copy()))
+-            if stop_level == level:
+-                return cues
+-        if kind != 'transition':
+-            continue
+-        n += 1
+-        a, b = event['before'], event['after']
+-        if event['transition_id'] != f't{n}' or event['game_id'] != row['game']:
+-            raise ValueError('Mismatched trajectory')
+-        advanced = b['levels_completed'] > a['levels_completed']
+-        if advanced:
+-            start = n
+-            completed = b['levels_completed']
+-            if stop_level and completed >= stop_level:
+-                break
+-        step_args = (n, np.asarray(a['frames'][-1], dtype=np.uint8), event['action'],
+-                     [np.asarray(f, dtype=np.uint8) for f in b['frames']], b['state'], advanced)
+-        memory.observe(*step_args)
+-        observations.observe(*step_args, json.loads(answer) if answer and event['action']['action_id'] else {})
+-        answer = {}
+-        if n == row['actions']:
+-            break
+-    if stop_level:
+-        raise ValueError('No decision with an alternative on this level')
+-    if n != row['actions'] or completed != row['levels_completed']:
+-        raise ValueError('Truncated or inconsistent trajectory')
+-    return cues
+-
+-
+ def check():
+-    for number in (1, 2):
+-        levels = clears = actions = affected = affected_clears = 0
+-        for row in card(number):
+-            cues = scan(row)
+-            hits = {c['level'] for c in cues}
+-            if hits:
+-                print(json.dumps(dict(card=number, game=row['game'], cues=cues)), flush=True)
+-            affected += len(hits)
+-            affected_clears += sum(i <= row['levels_completed'] for i in hits)
+-            levels += sum(v > 0 for v in row['level_actions'])
+-            clears += row['levels_completed']
+-            actions += row['actions']
+-        print(json.dumps(dict(card=number, actions=actions, levels=levels, clears=clears,
+-                              affected=affected, affected_clears=affected_clears)), flush=True)
++    manifest = json.loads((W.ROOT / 'build.json').read_text())
++    for name, digest in manifest['files'].items():
++        if hashlib.sha256((W.ROOT / name).read_bytes()).hexdigest() != digest:
++            raise ValueError(f'Changed source: {name}')
++    return manifest
+ 
+ 
+ def step(event):
+@@ -162,75 +85,39 @@
+         super().__init__(config, replies, real)
+         self.verified = not cue
+ 
+-    def complete(self, request, **kwargs):
++    def complete(self, request, effort=None):
+         if not self.saved and not self.verified:
+             if [step(e) for e in events(self.dest) if e['kind'] == 'transition'] != self.steps:
+                 raise W.NotTheSameRequest('Mismatch in restored actions or playable boards')
+             body = json.loads(request['messages'][1]['content'])
+             evidence = body['evidence']
+-            if self.control:
+-                matches = not {'alternative', 'interaction'}.intersection(evidence)
+-            elif self.cue.get('kind') == 'interaction':
+-                actual = dict(evidence.get('interaction', {}))
+-                actual.pop('rules_written_just_after', None)
+-                matches = actual == json.loads(json.dumps(self.cue['facts']))
+-            else:
+-                expected = None if 'opening_level' in self.cue else dict(kind=self.cue['kind'], **self.cue['facts'])
+-                matches = evidence.get('alternative') == json.loads(json.dumps(expected))
+-            if not matches:
+-                raise W.NotTheSameRequest('Unexpected evidence on first fresh turn')
++            if ('memory' in evidence) == self.control:
++                raise W.NotTheSameRequest('Unexpected arm on first fresh turn')
+             self.verified = True
+-        return super().complete(request, **kwargs)
++        if effort is not None:
++            if self.saved or self.real is None:
++                raise W.NotTheSameRequest('Unexpected retry during replay')
++            self.record = None
++            return self.real.complete(request, effort=effort)
++        return super().complete(request)
+ 
+ 
+ @contextmanager
+ def variant(budget, restore=0):
+-    """Use in a dedicated runner process, like the other isolated policy experiments."""
+-    original = run.Policy
+-    if original is not alternatives.Policy:
++    """Use the original reply schema and controller in this isolated process."""
++    if run.Policy is not policy.Policy:
+         raise RuntimeError('Start with the original layered policy')
+-
+-    # ClaudeCodeBackend looks up this factory on construction. Continuations
+-    # construct it lazily, only after verifying the saved requests and boards.
+-    # Scope both the policy and its schema to the dedicated variant run.
+-    original_schema = policy.response_schema
+-
+-    def scoped_schema(stage, config=None):
+-        if config is budget.config and stage == config.stage:
+-            return learning.reply_schema(config)
+-        return original_schema(stage, config)
+-
+-    class RestoredPolicy(learning.LearningPolicy):
+-        @property
+-        def rule_limit(self):
+-            if len(self.history) < restore:
+-                return original.rule_limit.fget(self)
+-            return super().rule_limit
+-
+-        def parse(self, *args, **kwargs):
+-            # Scored prefixes used the base contract. Preserve their exact rule
+-            # numbering and edits while recording the outcomes for new play.
+-            if len(self.history) < restore:
+-                return original.parse(self, *args, **kwargs)
+-            return super().parse(*args, **kwargs)
+-
+-        def request(self, *args, **kwargs):
+-            # Keep learning from the entire prefix, but reproduce the scored
+-            # requests even when an earlier level would also have had a cue.
+-            if len(self.history) < restore:
+-                return original.request(self, *args, **kwargs)
+-            return super().request(*args, **kwargs)
+-
++    if budget.config.late_switches_from != restore:
++        raise ValueError('Wrong restoration boundary')
+     try:
+-        run.Policy = partial(RestoredPolicy, budget=budget)
+-        policy.response_schema = scoped_schema
++        run.Policy = v8.Player
+         yield
+     finally:
+-        policy.response_schema = original_schema
+-        run.Policy = original
++        run.Policy = policy.Policy
+ 
+ 
+ def play(args):
++    manifest = check()
+     fresh = not args.level or (args.from_opening and args.level == 1)
+     rows = json.loads(W.BASELINE.read_text())['expected'] if fresh else card(args.card)
+     matches = [r for r in rows if args.game in (r['game'], r['game'].split('-')[0])]
+@@ -242,7 +129,7 @@
+     if args.from_opening:
+         cue = opening(row, args.level)
+     elif args.level:
+-        cue = scan(row, args.level)[-1]
++        raise ValueError('A V8 level trial starts at --from-opening')
+     start = cue['after'] if cue else 0
+     if args.from_opening and args.actions:
+         cap = start + args.actions
+@@ -252,7 +139,9 @@
+     if last and last > len(row['level_actions']):
+         raise ValueError('Requested final level is outside this game')
+     cfg = replace(W.settings(game, cap), stop_after_levels=last or 0)
+-    arm = 'control' if args.control else 'alternatives'
++    if not args.control:
++        cfg = replace(cfg, time_guard=True, late_switches_from=start)
++    arm = 'control' if args.control else 'evidence-v8'
+     span = str(args.level) if last == args.level else f'{args.level}-{last}'
+     suffix = f'-L{span}-opening' if args.from_opening else ''
+     name = f'{arm}-{game.split("-")[0]}{suffix}-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}'
+@@ -262,11 +151,7 @@
+         model = W.ClaudeCodeBackend(cfg, budget)
+         backend = Trial(cfg, row, folder, cue, args.control, model)
+         evidence = run.Evidence(folder)
+-        files = (Path(__file__), Path(alternatives.__file__), Path(interactions.__file__),
+-                 Path(experiments.__file__), Path(learning.__file__), Path(review.__file__),
+-                 Path(learning.rule_checks.__file__))
+-        hashes = {**W.code_hashes(), **{str(p.relative_to(W.ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+-                                      for p in files}}
++        hashes = manifest['files']
+         evidence.write('source_bindings', arm=arm, restored=start, source=row['source'] if start else None,
+                        card=args.card, level=args.level, through_level=last,
+                        from_opening=args.from_opening, action_allowance=cap-start,
+@@ -296,8 +181,10 @@
+     p.add_argument('--send', action='store_true', required=True)
+     args = parser.parse_args()
+     if args.command == 'check':
+-        check()
++        print('Verified', check()['arm'])
+     else:
++        if args.level and not args.from_opening:
++            parser.error('V8 level trials require --from-opening and --actions')
+         if any(v is not None and v < 1 for v in (args.actions, args.level)):
+             parser.error('Level and actions must be positive')
+         if args.from_opening and not (args.level and args.actions):

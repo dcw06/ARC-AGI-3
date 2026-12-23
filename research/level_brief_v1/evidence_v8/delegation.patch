@@ -1,0 +1,72 @@
+--- a/research/level_brief_v1/alternative_runs.py
++++ b/research/level_brief_v1/alternative_runs.py
+@@ -7,13 +7,14 @@
+ import argparse
+ from contextlib import contextmanager, nullcontext
+ from dataclasses import replace
++from functools import partial
+ import hashlib
+ import json
+ from pathlib import Path
+ import time
+ 
+ from research.claude_arc_v1 import audit, policy, run
+-from research.level_brief_v1 import v8, whole_games as W
++from research.level_brief_v1 import delegation, whole_games as W
+ 
+ 
+ def card(number):
+@@ -104,13 +105,13 @@
+ 
+ @contextmanager
+ def variant(budget, restore=0):
+-    """Use the original reply schema and controller in this isolated process."""
++    """Install the player only inside this trial. Saved prefixes keep the original prompt."""
+     if run.Policy is not policy.Policy:
+         raise RuntimeError('Start with the original layered policy')
+     if budget.config.late_switches_from != restore:
+         raise ValueError('Wrong restoration boundary')
+     try:
+-        run.Policy = v8.Player
++        run.Policy = partial(delegation.Player, **check()['delegation'])
+         yield
+     finally:
+         run.Policy = policy.Policy
+@@ -149,9 +150,13 @@
+     budget = W.Budget(cfg)
+     with nullcontext() if args.control else variant(budget, start):
+         model = W.ClaudeCodeBackend(cfg, budget)
++        if not args.control:
++            model.schema = delegation.schema(cfg, manifest['delegation']['cap'])
+         backend = Trial(cfg, row, folder, cue, args.control, model)
+         evidence = run.Evidence(folder)
+         hashes = manifest['files']
++        if not args.control:
++            evidence.write('delegation_settings', **manifest['delegation'])
+         evidence.write('source_bindings', arm=arm, restored=start, source=row['source'] if start else None,
+                        card=args.card, level=args.level, through_level=last,
+                        from_opening=args.from_opening, action_allowance=cap-start,
+--- a/research/claude_arc_v1/run.py
++++ b/research/claude_arc_v1/run.py
+@@ -264,6 +264,9 @@
+                         answer = {'action': action, 'hypotheses': list(policy.hypotheses)}
+                         chosen_by_model = False
+                         evidence.write('fresh_look_step', game_id=game, action_index=index, actions_left=len(listed))
++                    elif hasattr(policy, 'followup') and (authorized := policy.followup(before)) is not None:
++                        decision, answer = authorized
++                        chosen_by_model = False
+                     elif config.plan_ahead and policy.plan_next(before) is not None:
+                         # The next action of a route the agent asked for (planner.py): no model call.
+                         decision = ActionDecision(policy.plan_next(before), {}, source='controller_plan')
+--- a/research/level_brief_v1/recall.py
++++ b/research/level_brief_v1/recall.py
+@@ -96,7 +96,8 @@
+             return
+         self.boundary = None
+         self.conflict = None
+-        self._claims(answer)
++        if decision.source != 'controller_delegate':
++            self._claims(answer)
+         a, b = before.latest_frame, after.latest_frame
+         key = decision.action_id
+         if key == 6:

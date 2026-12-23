@@ -1,0 +1,38 @@
+--- a/research/level_brief_v1/v8.py
++++ b/research/level_brief_v1/v8.py
+@@ -5,10 +5,12 @@
+ import numpy as np
+ 
+ from research.claude_arc_v1 import policy as base
+-from .recall import Recall, delta
++from .recall import delta
++from .cycles import CycleRecall as Recall, QUESTION
+ 
+ 
+ QUESTIONS = {
++    'partial cycle': QUESTION,
+     'level completed': 'Which setup and order worked? Which conditions still need testing here?',
+     'reset': 'What worked before the loss, and which condition will you change this time?',
+     'previous loss': 'What changed since that loss? Check surviving examples and the cost before repeating it.',
+@@ -145,8 +147,8 @@
+         event = super().observe(before, decision, after, answer)
+         # A rejected or timed-out proposal cannot modify this memory or spend a cue.
+         mem = self.recall
+-        if active and decision.action_id and mem.review(before.latest_frame):
+-            mem.last_review = mem.count
++        if active and decision.action_id:
++            mem.acknowledge(before.latest_frame)
+         mem.observe(n, before, decision, after, answer)
+         stored = {r['rule'] for r in self.rules}
+         for text in excess:
+--- a/research/level_brief_v1/alternative_runs.py
++++ b/research/level_brief_v1/alternative_runs.py
+@@ -141,7 +141,7 @@
+     cfg = replace(W.settings(game, cap), stop_after_levels=last or 0)
+     if not args.control:
+         cfg = replace(cfg, time_guard=True, late_switches_from=start)
+-    arm = 'control' if args.control else 'evidence-v8'
++    arm = 'control' if args.control else manifest['arm']
+     span = str(args.level) if last == args.level else f'{args.level}-{last}'
+     suffix = f'-L{span}-opening' if args.from_opening else ''
+     name = f'{arm}-{game.split("-")[0]}{suffix}-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}'
